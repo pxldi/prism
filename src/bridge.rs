@@ -201,6 +201,12 @@ pub mod qobject {
         #[qinvokable]
         fn open_artist(self: Pin<&mut Backend>, id: &QString);
 
+        /// Opens the artist called `name`, found by search. A name split
+        /// off a credit ("Simon" from "Simon & Garfunkel") may not exist;
+        /// then the whole `credit` is tried.
+        #[qinvokable]
+        fn open_artist_named(self: Pin<&mut Backend>, name: &QString, credit: &QString);
+
         /// Reloads the home page's shelves.
         #[qinvokable]
         fn open_home(self: Pin<&mut Backend>);
@@ -668,6 +674,32 @@ impl qobject::Backend {
 
     fn open_playlist(self: Pin<&mut Self>, id: &QString) {
         self.open_page(Page::Playlist(id.to_string()));
+    }
+
+    fn open_artist_named(self: Pin<&mut Self>, name: &QString, credit: &QString) {
+        let Some(client) = self.client.clone() else { return };
+        let (name, credit) = (
+            name.to_string().trim().to_string(),
+            credit.to_string().trim().to_string(),
+        );
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let find = |wanted: &str| {
+                client
+                    .search(wanted)
+                    .ok()?
+                    .artists
+                    .into_iter()
+                    .find(|a| a.name.trim().eq_ignore_ascii_case(wanted))
+                    .map(|a| a.id)
+            };
+            let found = find(&name).or_else(|| if credit != name { find(&credit) } else { None });
+            qt.queue(move |mut this| match found {
+                Some(id) => this.open_artist(&QString::from(&id)),
+                None => this.as_mut().notify(&format!("No artist page for {name}")),
+            })
+            .ok();
+        });
     }
 
     fn open_artist(self: Pin<&mut Self>, id: &QString) {

@@ -90,11 +90,10 @@ GlassPanel {
                     font.weight: Font.Medium
                     elide: Text.ElideRight
                 }
-                LinkText {
+                ArtistLinks {
                     width: Math.min(parent.width, implicitWidth)
-                    text: root.track?.artist ?? ""
-                    enabled: !!root.track?.artistId
-                    onActivated: Backend.openArtist(root.track.artistId)
+                    credit: root.track?.artist ?? ""
+                    artistId: root.track?.artistId ?? ""
                     color: Theme.textDim
                     font.family: Theme.font
                     font.pixelSize: 13
@@ -285,11 +284,10 @@ GlassPanel {
                     font.weight: Font.Medium
                     elide: Text.ElideRight
                 }
-                LinkText {
+                ArtistLinks {
                     width: Math.min(parent.width, implicitWidth)
-                    text: root.track?.artist ?? ""
-                    enabled: !!root.track?.artistId
-                    onActivated: Backend.openArtist(root.track.artistId)
+                    credit: root.track?.artist ?? ""
+                    artistId: root.track?.artistId ?? ""
                     color: Theme.textDim
                     font.family: Theme.font
                     font.pixelSize: 13
