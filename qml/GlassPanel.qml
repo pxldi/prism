@@ -19,6 +19,11 @@ Item {
     // `backdrop`.
     property Item tintSource: null
     property real tintOpacity: 0.9
+    // The window's shared blurred backdrop (Main.qml). When set, the panel
+    // reads its patch from it instead of capturing and blurring the scene
+    // on its own. Lens mode still needs its own capture.
+    property Item blurSource: null
+    readonly property bool shared: blurSource !== null && !lens
     // Edge treatment: "plain" (gradient hairline), "lens" (the backdrop
     // bends at the edges, shaders/lens.frag), or one of the light modes in
     // shaders/edge.frag: "grain", "prism", "aurora".
@@ -56,7 +61,7 @@ Item {
 
     ShaderEffectSource {
         id: sample
-        sourceItem: root.backdrop
+        sourceItem: root.shared ? null : root.backdrop
         sourceRect: root.sampleRect
         width: root.width
         height: root.height
@@ -94,8 +99,19 @@ Item {
         // With the lens the shader cuts the rounded shape itself.
         maskEnabled: !root.lens
         maskSource: mask
-        visible: !root.lens
+        visible: !root.lens && !root.shared
         layer.enabled: root.lens
+    }
+
+    ShaderEffect {
+        anchors.fill: parent
+        visible: root.shared
+        property var source: root.blurSource
+        property size size: Qt.size(width, height)
+        property point offset: Qt.point(root.sampleRect.x, root.sampleRect.y)
+        property size sourceSize: root.blurSource ? Qt.size(root.blurSource.width, root.blurSource.height) : Qt.size(1, 1)
+        property real radius: root.radius
+        fragmentShader: "qrc:/qt/qml/dev/pxldi/prism/shaders/glass.frag.qsb"
     }
 
     ShaderEffect {

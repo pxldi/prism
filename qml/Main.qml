@@ -56,7 +56,10 @@ Window {
     Item {
         id: frame
         anchors.fill: parent
-        layer.enabled: window.windowRadius > 0
+        // The mesh-based backdrops and the base draw the rounded corners
+        // themselves; only the photo styles need the whole window as a
+        // masked layer, which costs a full extra pass per frame.
+        layer.enabled: window.windowRadius > 0 && ["header", "black", "full"].includes(window.backdropStyle)
         layer.effect: MultiEffect {
             maskEnabled: true
             maskSource: frameMask
@@ -69,11 +72,13 @@ Window {
 
             Rectangle {
                 anchors.fill: parent
+                radius: window.windowRadius
                 color: window.translucent ? "transparent" : "#09090d"
             }
 
             Backdrop {
                 anchors.fill: parent
+                cornerRadius: window.windowRadius
                 style: window.backdropStyle
                 scroll: page.contentY
                 colors: window.coverColors
@@ -117,17 +122,36 @@ Window {
                     bottomInset: window.playerHeight + window.playerBottom + (window.floating ? 24 : 0)
                     opacity: 0
 
-                    // Each new album slides in from slightly below.
+                    // Each new album slides in from slightly below, once its
+                    // cover is decoded, so the slide does not compete with
+                    // the loading work for frames.
                     transform: Translate { id: slide; y: 0 }
                     Connections {
                         target: Backend
-                        function onAlbumJsonChanged() { enter.restart() }
+                        function onAlbumJsonChanged() {
+                            albumPage.opacity = 0;
+                            page.contentY = 0;
+                            enterDelay.restart();
+                        }
+                    }
+                    Connections {
+                        target: albumPage
+                        function onCoverReadyChanged() {
+                            if (albumPage.coverReady && enterDelay.running) {
+                                enterDelay.stop();
+                                enter.restart();
+                            }
+                        }
+                    }
+                    Timer {
+                        id: enterDelay
+                        interval: 600
+                        onTriggered: enter.restart()
                     }
                     ParallelAnimation {
                         id: enter
                         NumberAnimation { target: albumPage; property: "opacity"; from: 0; to: 1; duration: Theme.slow; easing.type: Easing.OutCubic }
                         NumberAnimation { target: slide; property: "y"; from: 24; to: 0; duration: Theme.slow; easing.type: Easing.OutCubic }
-                        ScriptAction { script: page.contentY = 0 }
                     }
                 }
             }
@@ -163,6 +187,7 @@ Window {
             edge: window.edge
             coverColors: window.coverColors
             tintSource: window.panelTint
+            blurSource: sharedBlur
             albums: window.albums
             currentId: window.album?.id ?? ""
             accent: Backend.accent
@@ -174,6 +199,7 @@ Window {
             anchors.fill: parent
             backdrop: scene
             tintSource: window.panelTint
+            blurSource: sharedBlur
             edge: window.edge
             accent: Backend.accent
             coverColors: window.coverColors
@@ -188,6 +214,7 @@ Window {
         WindowButtons {
             id: windowButtons
             backdrop: scene
+            blurSource: sharedBlur
             edge: window.edge
             accent: Backend.accent
             coverColors: window.coverColors
@@ -201,6 +228,7 @@ Window {
 
         PlayerBar {
             backdrop: scene
+            blurSource: sharedBlur
             tintSource: window.panelTint
             edge: window.edge
             coverColors: window.coverColors
@@ -229,6 +257,7 @@ Window {
             anchors.fill: parent
             property size size: Qt.size(width, height)
             property real amount: 2.0
+            property real radius: window.windowRadius
             fragmentShader: "qrc:/qt/qml/dev/pxldi/prism/shaders/dither.frag.qsb"
         }
 
@@ -249,6 +278,33 @@ Window {
                 font.pixelSize: 14
             }
         }
+    }
+
+    // The shared blur behind all glass panels: the scene captured once per
+    // frame at half resolution and blurred once. Each panel reads its own
+    // patch (shaders/glass.frag).
+    ShaderEffectSource {
+        id: sceneCapture
+        sourceItem: scene
+        width: window.width
+        height: window.height
+        textureSize: Qt.size(Math.ceil(window.width / 2), Math.ceil(window.height / 2))
+        live: true
+        visible: false
+    }
+    MultiEffect {
+        id: sharedBlur
+        width: window.width
+        height: window.height
+        source: sceneCapture
+        autoPaddingEnabled: false
+        blurEnabled: true
+        blur: 1.0
+        blurMax: 32
+        saturation: 0.15
+        visible: false
+        layer.enabled: true
+        layer.textureSize: Qt.size(Math.ceil(window.width / 2), Math.ceil(window.height / 2))
     }
 
     Rectangle {

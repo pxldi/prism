@@ -14,6 +14,7 @@ Column {
     property real playOpacity: 1
     readonly property real playCenterY: header.height + actions.height / 2
     readonly property real playSize: 58
+    readonly property bool coverReady: cover.status === Image.Ready
 
     spacing: 0
 

@@ -18,6 +18,7 @@ Item {
     required property Flickable page
     required property Item albumPage
     property Item tintSource: null
+    property Item blurSource: null
     property string edge: "plain"
     property color accent: "#788cff"
     property var coverColors: []
@@ -68,6 +69,7 @@ Item {
         id: capsule
         backdrop: root.backdrop
         tintSource: root.tintSource
+        blurSource: root.blurSource
         edge: root.edge
         accent: root.accent
         coverColors: root.coverColors

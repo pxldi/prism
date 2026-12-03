@@ -13,14 +13,17 @@ ShaderEffect {
     property bool active: true
     // Darkening towards the bottom, see shaders/mesh.frag.
     property real shade: 0
+    // Rounded corners of the window, cut in the shader.
+    property real cornerRadius: 0
 
+    // 20 steps a second are plenty for a 90 s loop and let the window
+    // render a third as often while idle.
     property real phase: 0
-    NumberAnimation on phase {
-        from: 0
-        to: Math.PI * 2
-        duration: 90000
-        loops: Animation.Infinite
+    Timer {
+        interval: 50
+        repeat: true
         running: root.active
+        onTriggered: root.phase = (root.phase + Math.PI * 2 * 50 / 90000) % (Math.PI * 2)
     }
 
     // Center (fraction of the item), drift amplitude, frequency, size.

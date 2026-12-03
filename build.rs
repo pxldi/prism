@@ -22,7 +22,7 @@ fn main() {
         "qml/SmoothScroll.qml",
     ];
 
-    let shaders = compile_shaders(&["lens.frag", "edge.frag", "dither.frag", "mesh.frag"]);
+    let shaders = compile_shaders(&["lens.frag", "edge.frag", "dither.frag", "mesh.frag", "glass.frag"]);
 
     // KWindowSystem ships no pkg-config file, only CMake config, so its
     // include path and library are named here directly.

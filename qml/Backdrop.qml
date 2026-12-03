@@ -16,6 +16,8 @@ Item {
     id: root
 
     property string style: "header"
+    // The window's corner radius; the mesh and the base cut their corners.
+    property real cornerRadius: 0
     property url cover
     property color tint: "#1c1e30"
     property color accent: "#788cff"
@@ -34,6 +36,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
+        radius: root.cornerRadius
         gradient: Gradient {
             GradientStop {
                 position: 0.0
@@ -63,6 +66,7 @@ Item {
         visible: opacity > 0
         active: visible && root.animate
         shade: 1
+        cornerRadius: root.cornerRadius
         Behavior on opacity { NumberAnimation { duration: Theme.slow } }
     }
 

@@ -7,6 +7,7 @@ Item {
 
     required property Item backdrop
     property Item tintSource: null
+    property Item blurSource: null
     property real radius: Theme.radius
     property string edge: "plain"
     property var coverColors: []
@@ -22,6 +23,7 @@ Item {
         id: nav
         backdrop: root.backdrop
         tintSource: root.tintSource
+        blurSource: root.blurSource
         radius: root.radius
         edge: root.edge
         accent: root.accent
@@ -52,6 +54,7 @@ Item {
     GlassPanel {
         backdrop: root.backdrop
         tintSource: root.tintSource
+        blurSource: root.blurSource
         radius: root.radius
         edge: root.edge
         accent: root.accent

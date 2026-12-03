@@ -12,7 +12,14 @@ layout(std140, binding = 0) uniform buf {
     float qt_Opacity;
     vec2 size;
     float amount; // in 8-bit steps
+    float radius; // window corners, left clear
 };
+
+float roundBox(vec2 p, vec2 halfSize, float r)
+{
+    vec2 q = abs(p) - halfSize + r;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
 
 float hash(vec2 p)
 {
@@ -26,5 +33,7 @@ void main()
     float n = hash(floor(qt_TexCoord0 * size)) - 0.5;
     float a = n * 2.0 * amount / 255.0;
     // Premultiplied: color with zero alpha brightens, alpha alone darkens.
-    fragColor = vec4(vec3(max(a, 0.0)), max(-a, 0.0)) * qt_Opacity;
+    vec2 p = qt_TexCoord0 * size;
+    float inside = 1.0 - smoothstep(-0.8, 0.8, roundBox(p - size * 0.5, size * 0.5, radius));
+    fragColor = vec4(vec3(max(a, 0.0)), max(-a, 0.0)) * inside * qt_Opacity;
 }

@@ -23,7 +23,14 @@ layout(std140, binding = 0) uniform buf {
     vec4 blob3;
     vec4 blob4;
     float shade;    // 0..1, darkening towards the bottom for readable text
+    float cornerRadius;
 };
+
+float roundBox(vec2 p, vec2 halfSize, float r)
+{
+    vec2 q = abs(p) - halfSize + r;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
 
 float hash(vec2 p)
 {
@@ -66,5 +73,6 @@ void main()
     float n = (hash(floor(p)) - 0.5) / 255.0;
     c.rgb = max(c.rgb + n * c.a, 0.0);
 
-    fragColor = c * qt_Opacity;
+    float inside = 1.0 - smoothstep(-0.8, 0.8, roundBox(p - size * 0.5, size * 0.5, cornerRadius));
+    fragColor = c * inside * qt_Opacity;
 }
