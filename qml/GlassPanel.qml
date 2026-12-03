@@ -19,6 +19,11 @@ Item {
     // `backdrop`.
     property Item tintSource: null
     property real tintOpacity: 0.9
+    // Liquid-glass rim: the backdrop bends at the edges (shaders/lens.frag)
+    // and the flat 1px rim is replaced by a lit bevel.
+    property bool lens: false
+    property real bezel: Math.min(22, radius + 6)
+    property real refraction: 14
 
     // Updated by hand: a binding over mapToItem() does not track the
     // geometry it depends on and kept sampling the wrong spot.
@@ -71,6 +76,7 @@ Item {
     }
 
     MultiEffect {
+        id: blurred
         anchors.fill: parent
         source: sample
         autoPaddingEnabled: false
@@ -79,8 +85,23 @@ Item {
         blurMax: root.blurMax
         saturation: root.saturation
         brightness: root.brightness
-        maskEnabled: true
+        // With the lens the shader cuts the rounded shape itself.
+        maskEnabled: !root.lens
         maskSource: mask
+        visible: !root.lens
+        layer.enabled: root.lens
+    }
+
+    ShaderEffect {
+        anchors.fill: parent
+        visible: root.lens
+        property var source: blurred
+        property size size: Qt.size(width, height)
+        property real radius: root.radius
+        property real bezel: root.bezel
+        property real strength: root.refraction
+        property real highlight: 1.0
+        fragmentShader: "qrc:/qt/qml/dev/pxldi/prism/shaders/lens.frag.qsb"
     }
 
     ShaderEffectSource {
@@ -132,6 +153,7 @@ Item {
     }
     MultiEffect {
         anchors.fill: parent
+        visible: !root.lens
         source: rimGradient
         maskEnabled: true
         maskSource: rim

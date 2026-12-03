@@ -12,6 +12,10 @@ GlassPanel {
     property bool playing: false
     property real progress: 0.34
     property real volume: 0.7
+    // Capsule form for the floating layout: round cover, tighter controls.
+    property bool compact: false
+    readonly property int inset: compact ? 10 : 12
+    readonly property int thumbSize: height - inset * 2
 
     fill: Qt.rgba(1, 1, 1, 0.07)
 
@@ -19,23 +23,31 @@ GlassPanel {
     Item {
         id: nowPlaying
         anchors.left: parent.left
-        anchors.leftMargin: 12
+        anchors.leftMargin: root.inset
         anchors.verticalCenter: parent.verticalCenter
         width: Math.min(parent.width * 0.3, 360)
-        height: 60
+        height: root.thumbSize
 
         Image {
             id: thumb
-            width: 60; height: 60
+            width: root.thumbSize; height: root.thumbSize
             source: root.album?.cover ?? ""
             sourceSize: Qt.size(120, 120)
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             visible: false
         }
-        Rectangle { id: thumbMask; width: 60; height: 60; radius: 8; visible: false; layer.enabled: true }
+        // Concentric with the panel: the bar's radius minus the inset, which
+        // makes the cover a circle in the capsule.
+        Rectangle {
+            id: thumbMask
+            width: root.thumbSize; height: root.thumbSize
+            radius: Math.max(6, root.radius - root.inset)
+            visible: false
+            layer.enabled: true
+        }
         MultiEffect {
-            width: 60; height: 60
+            width: root.thumbSize; height: root.thumbSize
             source: thumb
             maskEnabled: true
             maskSource: thumbMask
@@ -79,15 +91,15 @@ GlassPanel {
     Column {
         anchors.centerIn: parent
         width: Math.min(parent.width * 0.4, 620)
-        spacing: 6
+        spacing: root.compact ? 2 : 6
 
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
-            spacing: 14
+            spacing: root.compact ? 8 : 14
             IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.shuffle; iconSize: 19 }
             IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.prev; iconSize: 22 }
             IconButton {
-                width: 42; height: 42
+                width: root.compact ? 36 : 42; height: width
                 icon: root.playing ? Icons.pause : Icons.play
                 iconSize: 22
                 color: "#0b0b10"
@@ -136,14 +148,14 @@ GlassPanel {
     // Right: queue and volume.
     Row {
         anchors.right: parent.right
-        anchors.rightMargin: 20
+        anchors.rightMargin: root.compact ? 26 : 20
         anchors.verticalCenter: parent.verticalCenter
         spacing: 8
         IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.queue; iconSize: 19 }
         IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.volume; iconSize: 19 }
         Slider {
             anchors.verticalCenter: parent.verticalCenter
-            width: 110
+            width: root.compact ? 80 : 110
             value: root.volume
             accent: root.accent
             onMoved: v => root.volume = v

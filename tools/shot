@@ -7,7 +7,8 @@
 # Environment:
 #   SIZE=1440x900    window size
 #   SCROLL=0         scroll the page down this many pixels before the shot
-#   STYLE=mesh       backdrop style: mesh, panels, header, black or full
+#   STYLE=mesh       backdrop style: mesh, soft, panels, header, black or full
+#   LOOK=floating    layout: classic, floating or lens
 #   ALBUM=0          open the n-th newest album
 #   DELAY=1500       ms to wait after loading finished (lets animations settle)
 #   BACKDROP=#1a1b22 color under the transparent window parts; "none" keeps alpha
@@ -56,6 +57,7 @@ PRISM_SHOT_SCROLL="${SCROLL:-0}" \
 PRISM_SIZE="$size" \
 PRISM_BACKDROP="${STYLE:-mesh}" \
 PRISM_ALBUM="${ALBUM:-0}" \
+PRISM_LOOK="${LOOK:-floating}" \
     timeout 60 "$root/target/debug/prism" || true
 
 if [[ ! -f "$raw" ]]; then

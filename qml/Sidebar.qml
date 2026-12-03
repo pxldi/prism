@@ -7,6 +7,11 @@ Item {
 
     required property Item backdrop
     property Item tintSource: null
+    property real radius: Theme.radius
+    property bool lens: false
+    // Concentric corners: an item inset by `inset` gets the panel's radius
+    // minus the inset.
+    readonly property real itemRadius: Math.max(6, radius - 8)
     property var albums: []
     property string currentId
     property color accent
@@ -16,6 +21,8 @@ Item {
         id: nav
         backdrop: root.backdrop
         tintSource: root.tintSource
+        radius: root.radius
+        lens: root.lens
         width: parent.width
         height: 112
 
@@ -42,6 +49,8 @@ Item {
     GlassPanel {
         backdrop: root.backdrop
         tintSource: root.tintSource
+        radius: root.radius
+        lens: root.lens
         anchors.top: nav.bottom
         anchors.topMargin: Theme.gap
         anchors.bottom: parent.bottom
@@ -81,7 +90,7 @@ Item {
 
                 Rectangle {
                     anchors.fill: parent
-                    radius: Theme.radiusSmall
+                    radius: root.itemRadius
                     color: entry.selected ? Qt.rgba(1, 1, 1, 0.12)
                          : tap.pressed ? Theme.pressed
                          : entry.hovered ? Theme.hover : "transparent"
@@ -172,7 +181,7 @@ Item {
 
         Rectangle {
             anchors.fill: parent
-            radius: Theme.radiusSmall
+            radius: root.itemRadius
             color: navItem.hovered ? Theme.hover : "transparent"
             Behavior on color { ColorAnimation { duration: Theme.fast } }
         }

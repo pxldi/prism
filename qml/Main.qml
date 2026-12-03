@@ -18,7 +18,16 @@ Window {
     readonly property var albums: JSON.parse(Backend.albumsJson)
     readonly property var album: JSON.parse(Backend.albumJson)
     readonly property int sidebarWidth: Math.max(280, Math.min(360, width * 0.24))
-    readonly property int playerHeight: 92
+    // Ctrl+L cycles the layout: "classic" (bars to the edges), "floating"
+    // (islands with margins, capsule player) and "lens" (floating with
+    // refracting glass edges).
+    property string look: Backend.look
+    readonly property bool floating: look !== "classic"
+    readonly property bool lens: look === "lens"
+    readonly property int margin: floating ? 14 : Theme.gap
+    readonly property real panelRadius: floating ? 26 : Theme.radius
+    readonly property int playerHeight: floating ? 72 : 92
+    readonly property int playerBottom: floating ? 18 : Theme.gap
     readonly property Item panelTint: backdropStyle === "panels" ? panelMesh : null
     // Ctrl+B cycles through the backdrop styles while the look is undecided.
     property string backdropStyle: Backend.backdropStyle
@@ -43,8 +52,8 @@ Window {
 
         Flickable {
             id: page
-            x: window.sidebarWidth + Theme.gap * 2
-            width: parent.width - x - Theme.gap
+            x: window.sidebarWidth + window.margin * 2
+            width: parent.width - x - (window.floating ? 0 : Theme.gap)
             height: parent.height
             contentHeight: albumPage.height
             boundsBehavior: Flickable.StopAtBounds
@@ -57,6 +66,10 @@ Window {
             layer.effect: MultiEffect {
                 maskEnabled: true
                 maskSource: gapMask
+                // A threshold in the middle with full spread maps mask alpha
+                // to output alpha smoothly; the defaults cut hard at zero.
+                maskThresholdMin: 0.5
+                maskSpreadAtMin: 1.0
             }
 
             AlbumPage {
@@ -64,7 +77,7 @@ Window {
                 width: page.width
                 album: window.album
                 accent: Backend.accent
-                bottomInset: window.playerHeight + Theme.gap
+                bottomInset: window.playerHeight + window.playerBottom + (window.floating ? 24 : 0)
                 opacity: 0
 
                 // Each new album slides in from slightly below.
@@ -91,10 +104,22 @@ Window {
         layer.enabled: true
         Rectangle {
             width: parent.width
-            height: parent.height - Theme.gap
+            // Floating: the capsule player leaves the bottom edge open, so
+            // nothing needs hiding there.
+            height: parent.height - (window.floating ? 0 : Theme.gap)
             gradient: Gradient {
                 GradientStop { position: 0.0; color: topBar.reveal > 0 ? "transparent" : "white" }
                 GradientStop { position: Theme.gap * 2 / gapMask.height; color: "white" }
+                // Scroll edge effect: in the floating layout the page fades
+                // out behind the capsule player instead of ending at a bar.
+                GradientStop {
+                    position: window.floating ? 1 - 140 / gapMask.height : 0.999
+                    color: "white"
+                }
+                GradientStop {
+                    position: 1.0
+                    color: window.floating ? Qt.rgba(1, 1, 1, 0.15) : "white"
+                }
             }
         }
     }
@@ -114,17 +139,30 @@ Window {
     Shortcut {
         sequence: "Ctrl+B"
         onActivated: {
-            const styles = ["mesh", "panels", "header", "black", "full"];
+            const styles = ["mesh", "soft", "panels", "header", "black", "full"];
             window.backdropStyle = styles[(styles.indexOf(window.backdropStyle) + 1) % styles.length];
         }
     }
 
+    Shortcut {
+        sequence: "Ctrl+L"
+        onActivated: {
+            const looks = ["classic", "floating", "lens"];
+            window.look = looks[(looks.indexOf(window.look) + 1) % looks.length];
+        }
+    }
+
     Sidebar {
-        x: Theme.gap
-        y: Theme.gap
+        x: window.margin
+        y: window.margin
         width: window.sidebarWidth
-        height: window.height - window.playerHeight - Theme.gap * 3
+        // Floating: the sidebar runs the full height, the player floats
+        // over the page only.
+        height: window.floating ? window.height - window.margin * 2
+                                : window.height - window.playerHeight - Theme.gap * 3
         backdrop: scene
+        radius: window.panelRadius
+        lens: window.lens
         tintSource: window.panelTint
         albums: window.albums
         currentId: window.album?.id ?? ""
@@ -137,10 +175,12 @@ Window {
         id: topBar
         backdrop: scene
         tintSource: window.panelTint
-        x: page.x
-        y: Theme.gap
-        width: page.width
-        height: 64
+        lens: window.lens
+        x: page.x + (window.floating ? 24 : 0)
+        y: window.margin
+        width: page.width - (window.floating ? 48 + window.margin : 0)
+        height: window.floating ? 60 : 64
+        radius: window.floating ? height / 2 : Theme.radius
         readonly property real reveal: Math.max(0, Math.min(1, (page.contentY - 200) / 120))
         opacity: reveal
         visible: reveal > 0
@@ -148,7 +188,7 @@ Window {
 
         Row {
             anchors.left: parent.left
-            anchors.leftMargin: 16
+            anchors.leftMargin: window.floating ? 8 : 16
             anchors.verticalCenter: parent.verticalCenter
             spacing: 14
             IconButton {
@@ -174,10 +214,14 @@ Window {
     PlayerBar {
         backdrop: scene
         tintSource: window.panelTint
-        x: Theme.gap
-        y: window.height - height - Theme.gap
-        width: window.width - Theme.gap * 2
+        lens: window.lens
+        compact: window.floating
+        // Floating: a capsule centered over the page.
+        width: window.floating ? Math.min(page.width - 48 - window.margin, 900) : window.width - Theme.gap * 2
+        x: window.floating ? page.x + (page.width - window.margin - width) / 2 : Theme.gap
+        y: window.height - height - window.playerBottom
         height: window.playerHeight
+        radius: window.floating ? height / 2 : Theme.radius
         album: window.album
         accent: Backend.accent
     }

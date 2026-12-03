@@ -4,6 +4,8 @@ import QtQuick.Effects
 // The window background, in one of five styles:
 //   mesh    near black with soft blobs in the cover's main colors that drift
 //           slowly; no photo, only its colors
+//   soft    the mesh at half strength on a dark base in the cover's own hue,
+//           so the contrast stays lower than on black
 //   panels  near black; only the glass panels carry the mesh (Main.qml)
 //   full    the blurred cover fills the whole window
 //   header  near black; the blurred cover glows only behind the album header
@@ -24,6 +26,7 @@ Item {
     property bool animate: true
 
     readonly property bool full: style === "full"
+    readonly property bool soft: style === "soft"
     readonly property real drift: -Math.min(scroll, 1200) * 0.5
 
     Behavior on tint { ColorAnimation { duration: Theme.slow; easing.type: Easing.InOutQuad } }
@@ -35,14 +38,20 @@ Item {
             GradientStop {
                 position: 0.0
                 color: root.full ? Qt.rgba(root.tint.r, root.tint.g, root.tint.b, 0.80)
+                     : root.soft ? Qt.rgba(root.tint.r * 0.75, root.tint.g * 0.75, root.tint.b * 0.75, 0.94)
                                  : Qt.rgba(0.035, 0.035, 0.05, 0.93)
             }
             GradientStop {
                 position: 0.55
                 color: root.full ? Qt.rgba(root.tint.r * 0.45, root.tint.g * 0.45, root.tint.b * 0.45, 0.86)
+                     : root.soft ? Qt.rgba(root.tint.r * 0.6, root.tint.g * 0.6, root.tint.b * 0.6, 0.94)
                                  : Qt.rgba(0.03, 0.03, 0.04, 0.94)
             }
-            GradientStop { position: 1.0; color: Qt.rgba(0.025, 0.025, 0.035, 0.95) }
+            GradientStop {
+                position: 1.0
+                color: root.soft ? Qt.rgba(root.tint.r * 0.5, root.tint.g * 0.5, root.tint.b * 0.5, 0.95)
+                                 : Qt.rgba(0.025, 0.025, 0.035, 0.95)
+            }
         }
     }
 
@@ -50,7 +59,7 @@ Item {
         anchors.fill: parent
         colors: root.colors
         fallback: root.tint
-        opacity: root.style === "mesh" ? 1 : 0
+        opacity: root.style === "mesh" ? 1 : (root.soft ? 0.5 : 0)
         visible: opacity > 0
         active: visible && root.animate
         Behavior on opacity { NumberAnimation { duration: Theme.slow } }
