@@ -173,7 +173,7 @@ Item {
                         index: slot.index
                         accent: root.accent
                         wide: true
-                        current: Backend.queueSource === "search" && slot.modelData.id === root.nowId
+                        current: slot.modelData.id === root.nowId
                         playing: current && Backend.playing
                         onPlay: current ? Backend.togglePause() : Backend.playSearch(slot.index)
                     }
