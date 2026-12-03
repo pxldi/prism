@@ -100,7 +100,7 @@ pub fn lyrics(id: Option<&str>) -> Result<(), String> {
     let creds = credentials::load()?.ok_or("no login stored, run `prism login`")?;
     let client = Client::new(creds);
     let song = client.song(id)?;
-    let found = crate::lyrics::find(&client, &song);
+    let found = crate::lyrics::find(&client, &song, true);
     println!(
         "{} - {}: {} lines from {}{}",
         song.artist,

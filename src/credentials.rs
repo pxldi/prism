@@ -40,6 +40,14 @@ pub fn load() -> Result<Option<Credentials>, String> {
     }
 }
 
+/// Logs out: the stored login is gone from the keyring.
+pub fn delete() -> Result<(), String> {
+    match entry()?.delete_credential() {
+        Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 pub fn store(creds: &Credentials) -> Result<(), String> {
     let json = serde_json::to_string(creds).map_err(|e| e.to_string())?;
     entry()?.set_password(&json).map_err(|e| e.to_string())

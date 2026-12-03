@@ -74,6 +74,19 @@ pub mod qobject {
         #[qproperty(i32, window_width)]
         #[qproperty(i32, window_height)]
         // Playback
+        /// No login is stored: the window shows the login page.
+        #[qproperty(bool, needs_login)]
+        /// Why the last login attempt failed; empty when it did not.
+        #[qproperty(QString, login_error)]
+        /// The server logged in to, for the settings page.
+        #[qproperty(QString, server_url)]
+        /// Settings, saved in the state file: "album", "track" or "no".
+        #[qproperty(QString, replaygain)]
+        #[qproperty(QString, audio_device)]
+        /// [{ name, description }], filled by list_audio_devices().
+        #[qproperty(QString, audio_devices_json)]
+        #[qproperty(bool, lrclib)]
+        #[qproperty(bool, translucent_window)]
         #[qproperty(bool, playing)]
         #[qproperty(f64, position)]
         #[qproperty(f64, duration)]
@@ -117,6 +130,31 @@ pub mod qobject {
 
         #[qinvokable]
         fn refresh(self: Pin<&mut Backend>);
+
+        /// Checks the login against the server and, if it works, stores it
+        /// in the keyring and loads the library.
+        #[qinvokable]
+        fn login(self: Pin<&mut Backend>, url: &QString, username: &QString, password: &QString);
+
+        /// Stops playback, forgets the login and shows the login page.
+        #[qinvokable]
+        fn logout(self: Pin<&mut Backend>);
+
+        #[qinvokable]
+        fn set_replaygain_mode(self: Pin<&mut Backend>, mode: &QString);
+
+        #[qinvokable]
+        fn set_output_device(self: Pin<&mut Backend>, name: &QString);
+
+        /// Fills audio_devices_json with mpv's outputs.
+        #[qinvokable]
+        fn list_audio_devices(self: Pin<&mut Backend>);
+
+        #[qinvokable]
+        fn set_lrclib_enabled(self: Pin<&mut Backend>, enabled: bool);
+
+        #[qinvokable]
+        fn set_translucent(self: Pin<&mut Backend>, enabled: bool);
 
         #[qinvokable]
         fn open_album(self: Pin<&mut Backend>, id: &QString);
@@ -292,6 +330,14 @@ pub struct BackendRust {
     start_search: QString,
     window_width: i32,
     window_height: i32,
+    needs_login: bool,
+    login_error: QString,
+    server_url: QString,
+    replaygain: QString,
+    audio_device: QString,
+    audio_devices_json: QString,
+    lrclib: bool,
+    translucent_window: bool,
     playing: bool,
     position: f64,
     duration: f64,
@@ -403,6 +449,14 @@ impl Default for BackendRust {
             start_search: QString::from(&std::env::var("PRISM_SEARCH").unwrap_or_default()),
             window_width: 1440,
             window_height: 900,
+            needs_login: false,
+            login_error: QString::default(),
+            server_url: QString::default(),
+            replaygain: QString::from(&saved.replaygain),
+            audio_device: QString::from(&saved.audio_device),
+            audio_devices_json: QString::from("[]"),
+            lrclib: saved.lrclib,
+            translucent_window: saved.translucent,
             playing: false,
             position: 0.0,
             duration: 0.0,
@@ -495,6 +549,15 @@ impl cxx_qt::Initialize for qobject::Backend {
 
 impl qobject::Backend {
     fn refresh(mut self: Pin<&mut Self>) {
+        // No login yet: the login page, not an error.
+        // PRISM_LOGIN_PAGE shows it with a login stored, for screenshots.
+        if std::env::var_os("PRISM_LOGIN_PAGE").is_some() || matches!(credentials::load(), Ok(None)) {
+            self.as_mut().set_status(QString::default());
+            self.as_mut().set_busy(false);
+            self.as_mut().set_needs_login(true);
+            return;
+        }
+        self.as_mut().set_needs_login(false);
         self.as_mut().set_busy(true);
         self.as_mut().set_status(QString::from("Connecting"));
         let qt = self.qt_thread();
@@ -505,6 +568,7 @@ impl qobject::Backend {
                     let reports = spawn_reporter(client.clone());
                     this.as_mut().rust_mut().reports = Some(reports);
                     this.as_mut().set_username(QString::from(client.username()));
+                    this.as_mut().set_server_url(QString::from(client.server_url()));
                     this.as_mut().rust_mut().client = Some(client);
                     this.as_mut().restore_queue();
                     this.as_mut().set_library_json(QString::from(&library));
@@ -702,7 +766,11 @@ impl qobject::Backend {
         let queue: Vec<QueueEntry> = order.iter().map(|&i| natural[i].clone()).collect();
         let urls: Vec<String> = queue.iter().map(|e| client.stream_url(&e.song.id)).collect();
         if self.player.is_none() {
-            match Player::new(resume.is_some()) {
+            match Player::new(
+                resume.is_some(),
+                &self.replaygain.to_string(),
+                &self.audio_device.to_string(),
+            ) {
                 Ok(player) => {
                     let qt = self.qt_thread();
                     player.spawn_events(move |event| {
@@ -759,6 +827,10 @@ impl qobject::Backend {
             shuffle: self.shuffle,
             repeat: self.repeat.to_string(),
             source: self.queue_source.to_string(),
+            replaygain: self.replaygain.to_string(),
+            audio_device: self.audio_device.to_string(),
+            lrclib: self.lrclib,
+            translucent: self.translucent_window,
         }
         .save();
     }
@@ -1261,6 +1333,110 @@ impl qobject::Backend {
         });
     }
 
+    fn login(mut self: Pin<&mut Self>, url: &QString, username: &QString, password: &QString) {
+        let creds = credentials::Credentials {
+            url: normalize_server_url(&url.to_string()),
+            username: username.to_string().trim().to_string(),
+            password: password.to_string(),
+        };
+        if creds.url.is_empty() || creds.username.is_empty() || creds.password.is_empty() {
+            self.as_mut()
+                .set_login_error(QString::from("Fill in the server, your username and your password."));
+            return;
+        }
+        self.as_mut().set_login_error(QString::default());
+        self.as_mut().set_busy(true);
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let result = Client::new(creds.clone())
+                .ping()
+                .and_then(|()| credentials::store(&creds));
+            qt.queue(move |mut this| {
+                this.as_mut().set_busy(false);
+                match result {
+                    Ok(()) => this.refresh(),
+                    Err(e) => this.as_mut().set_login_error(QString::from(&login_message(&e))),
+                }
+            })
+            .ok();
+        });
+    }
+
+    fn logout(mut self: Pin<&mut Self>) {
+        if let Err(e) = credentials::delete() {
+            self.as_mut().notify(&format!("Could not log out: {e}"));
+            return;
+        }
+        if let Some(player) = self.player.as_ref() {
+            player.stop();
+        }
+        let mut rust = self.as_mut().rust_mut();
+        rust.client = None;
+        rust.reports = None;
+        rust.queue.clear();
+        rust.natural.clear();
+        rust.order.clear();
+        rust.shown = None;
+        rust.queued_ahead = 0;
+        rust.session.set_queue(vec![]);
+        self.as_mut().publish_queue();
+        self.as_mut().set_queue_index(-1);
+        self.as_mut().set_now_json(QString::from("null"));
+        self.as_mut().set_playing(false);
+        self.as_mut().set_library_json(QString::from("[]"));
+        self.as_mut().set_home_json(QString::from("null"));
+        self.as_mut().set_username(QString::default());
+        self.as_mut().set_server_url(QString::default());
+        self.as_mut().set_needs_login(true);
+    }
+
+    fn set_replaygain_mode(mut self: Pin<&mut Self>, mode: &QString) {
+        let mode = mode.to_string();
+        if !["album", "track", "no"].contains(&mode.as_str()) {
+            return;
+        }
+        if let Some(player) = self.player.as_ref() {
+            player.set_replaygain(&mode);
+        }
+        self.as_mut().set_replaygain(QString::from(&mode));
+        self.save_state();
+    }
+
+    fn set_output_device(mut self: Pin<&mut Self>, name: &QString) {
+        let name = name.to_string();
+        if let Some(player) = self.player.as_ref() {
+            player.set_audio_device(&name);
+        }
+        self.as_mut().set_audio_device(QString::from(&name));
+        self.save_state();
+    }
+
+    fn list_audio_devices(mut self: Pin<&mut Self>) {
+        // Without playback yet, a paused mpv just for the list.
+        let devices = match self.player.as_ref() {
+            Some(player) => player.audio_devices(),
+            None => Player::new(true, "no", "auto")
+                .map(|p| p.audio_devices())
+                .unwrap_or_default(),
+        };
+        let list: Vec<_> = devices
+            .into_iter()
+            .map(|(name, description)| json!({ "name": name, "description": description }))
+            .collect();
+        let json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".into());
+        self.as_mut().set_audio_devices_json(QString::from(&json));
+    }
+
+    fn set_lrclib_enabled(mut self: Pin<&mut Self>, enabled: bool) {
+        self.as_mut().set_lrclib(enabled);
+        self.save_state();
+    }
+
+    fn set_translucent(mut self: Pin<&mut Self>, enabled: bool) {
+        self.as_mut().set_translucent_window(enabled);
+        self.save_state();
+    }
+
     fn remove_from_queue(mut self: Pin<&mut Self>, index: i32) {
         let Some(cur) = usize::try_from(self.queue_index).ok() else {
             return;
@@ -1360,11 +1536,12 @@ impl qobject::Backend {
         if shown["id"] == song.id.as_str() {
             return;
         }
+        let lrclib = self.lrclib;
         let loading = json!({ "id": song.id, "loading": true }).to_string();
         self.as_mut().set_lyrics_json(QString::from(&loading));
         let qt = self.qt_thread();
         std::thread::spawn(move || {
-            let found = crate::lyrics::find(&client, &song);
+            let found = crate::lyrics::find(&client, &song, lrclib);
             let json = json!({
                 "id": song.id, "source": found.source, "synced": found.synced, "lines": found.lines,
             })
@@ -1853,6 +2030,30 @@ fn remove_entry<T>(
     (queue, order, natural)
 }
 
+/// What people type for a server: "music.example.org", with or without
+/// https://, a trailing slash or the API's /rest.
+fn normalize_server_url(input: &str) -> String {
+    let mut url = input.trim().trim_end_matches('/').to_string();
+    if url.is_empty() {
+        return url;
+    }
+    if !url.contains("://") {
+        url = format!("https://{url}");
+    }
+    url.strip_suffix("/rest").map(str::to_string).unwrap_or(url)
+}
+
+/// A failed login in words for the login page.
+fn login_message(error: &str) -> String {
+    if error.contains("server error 40") || error.contains("server error 41") {
+        "Wrong username or password.".into()
+    } else if error.contains("Secret Service") {
+        format!("Could not save the login in the keyring: {error}")
+    } else {
+        format!("Could not reach the server: {error}")
+    }
+}
+
 /// A song as a queue entry, with the small cover MPRIS shows.
 fn entry_for(song: Song) -> QueueEntry {
     QueueEntry {
@@ -2124,6 +2325,15 @@ fn shuffle_in_place(items: &mut [usize]) {
 #[cfg(test)]
 mod tests {
     use super::remove_entry;
+
+    #[test]
+    fn normalizes_what_people_type_for_a_server() {
+        use super::normalize_server_url as n;
+        assert_eq!(n("music.example.org"), "https://music.example.org");
+        assert_eq!(n(" https://music.example.org/rest/ "), "https://music.example.org");
+        assert_eq!(n("http://10.0.0.2:4533/"), "http://10.0.0.2:4533");
+        assert_eq!(n(""), "");
+    }
 
     #[test]
     fn removing_from_a_shuffled_queue_keeps_the_page_order_in_step() {

@@ -406,6 +406,10 @@ impl Client {
         serde_json::from_value(song).map_err(|e| format!("getSong: {e}"))
     }
 
+    pub fn server_url(&self) -> &str {
+        &self.creds.url
+    }
+
     pub fn username(&self) -> &str {
         &self.creds.username
     }

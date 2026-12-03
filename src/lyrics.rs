@@ -45,18 +45,19 @@ fn cache_path(song_id: &str) -> Option<PathBuf> {
 }
 
 /// Looks the song's lyrics up, from the cache when it can.
-pub fn find(client: &Client, song: &Song) -> Lyrics {
+/// `lrclib = false` asks the server only.
+pub fn find(client: &Client, song: &Song, lrclib: bool) -> Lyrics {
     let path = cache_path(&song.id);
     if let Some(cached) = path
         .as_ref()
         .and_then(|p| std::fs::read(p).ok())
         .and_then(|b| serde_json::from_slice::<Lyrics>(&b).ok())
-        && (!cached.lines.is_empty() || now_secs().saturating_sub(cached.checked) < RETRY_MISS_SECS)
+        && (!cached.lines.is_empty() || (lrclib && now_secs().saturating_sub(cached.checked) < RETRY_MISS_SECS))
     {
         return cached;
     }
     let mut found = from_server(client, song)
-        .or_else(|| from_lrclib(song))
+        .or_else(|| if lrclib { from_lrclib(song) } else { None })
         .unwrap_or_default();
     found.checked = now_secs();
     if let Some(p) = path {
