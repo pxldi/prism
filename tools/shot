@@ -11,6 +11,7 @@
 #   LOOK=floating    layout: classic or floating
 #   EDGE=aurora      glass edge: plain, grain, prism, aurora or lens
 #   ALBUM=0          open the n-th newest album
+#   SETTLE=400       ms between scrolling and the shot (catch an animation midway)
 #   DELAY=1500       ms to wait after loading finished (lets animations settle)
 #   BACKDROP=#1a1b22 color under the transparent window parts; "none" keeps alpha
 #   NOBUILD=1        skip cargo build
@@ -64,6 +65,7 @@ QT_FORCE_STDERR_LOGGING=1 \
 PRISM_SHOT="$raw" \
 PRISM_SHOT_DELAY="${DELAY:-1500}" \
 PRISM_SHOT_SCROLL="${SCROLL:-0}" \
+PRISM_SHOT_SETTLE="${SETTLE:-400}" \
 PRISM_SIZE="$size" \
 PRISM_BACKDROP="${STYLE:-mesh}" \
 PRISM_ALBUM="${ALBUM:-0}" \

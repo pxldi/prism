@@ -8,6 +8,12 @@ Column {
     property var album: null
     property color accent
     property int bottomInset: 0
+    // The big play button hands over to the top bar's button: Main shrinks
+    // it while it nears the bar and hides it once the bar has taken over.
+    property real playScale: 1
+    property bool playHidden: false
+    readonly property real playCenterY: header.height + actions.height / 2
+    readonly property real playSize: 58
 
     spacing: 0
 
@@ -135,6 +141,7 @@ Column {
 
     // Action row.
     Item {
+        id: actions
         width: root.width
         height: 96
 
@@ -144,7 +151,9 @@ Column {
             spacing: 22
 
             IconButton {
-                width: 58; height: 58
+                width: root.playSize; height: root.playSize
+                scale: root.playScale
+                opacity: root.playHidden ? 0 : 1
                 icon: Icons.play
                 iconSize: 26
                 color: "#0b0b10"

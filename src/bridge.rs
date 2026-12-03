@@ -45,6 +45,7 @@ pub mod qobject {
         #[qproperty(QString, shot_path)]
         #[qproperty(i32, shot_delay)]
         #[qproperty(i32, shot_scroll)]
+        #[qproperty(i32, shot_settle)]
         #[qproperty(i32, window_width)]
         #[qproperty(i32, window_height)]
         type Backend = super::BackendRust;
@@ -79,6 +80,7 @@ pub struct BackendRust {
     shot_path: QString,
     shot_delay: i32,
     shot_scroll: i32,
+    shot_settle: i32,
     window_width: i32,
     window_height: i32,
     client: Option<Arc<Client>>,
@@ -103,6 +105,7 @@ impl Default for BackendRust {
             shot_path: QString::default(),
             shot_delay: 0,
             shot_scroll: 0,
+            shot_settle: 400,
             window_width: 1440,
             window_height: 900,
             client: None,
@@ -129,6 +132,9 @@ impl cxx_qt::Initialize for qobject::Backend {
             self.as_mut().set_shot_delay(delay.unwrap_or(4000));
             let scroll = std::env::var("PRISM_SHOT_SCROLL").ok().and_then(|d| d.parse().ok());
             self.as_mut().set_shot_scroll(scroll.unwrap_or(0));
+            if let Some(settle) = std::env::var("PRISM_SHOT_SETTLE").ok().and_then(|d| d.parse().ok()) {
+                self.as_mut().set_shot_settle(settle);
+            }
         }
         if let Some((w, h)) = std::env::var("PRISM_SIZE").ok().and_then(|s| {
             let (w, h) = s.split_once('x')?;

@@ -110,8 +110,8 @@ Window {
             height: parent.height - (window.floating ? 0 : Theme.gap)
             gradient: Gradient {
                 // Nothing shows in the gap above the top bar once it is out.
-                GradientStop { position: 0.0; color: topBar.reveal > 0 ? "transparent" : "white" }
-                GradientStop { position: window.margin / gapMask.height; color: topBar.reveal > 0 ? "transparent" : "white" }
+                GradientStop { position: 0.0; color: topBar.visible ? "transparent" : "white" }
+                GradientStop { position: window.margin / gapMask.height; color: topBar.visible ? "transparent" : "white" }
                 GradientStop { position: (window.margin + 30) / gapMask.height; color: "white" }
                 // Scroll edge effect: in the floating layout the page fades
                 // out behind the capsule player instead of ending at a bar.
@@ -182,7 +182,27 @@ Window {
         onAlbumClicked: id => Backend.openAlbum(id)
     }
 
-    // Sticky top bar: appears once the album header scrolls away.
+    // Sticky top bar. It grows out of the album's play button: while the
+    // page scrolls, the big button shrinks to the bar button's size, and once
+    // it reaches the bar's spot the capsule unrolls to the right from it.
+    readonly property real barButton: 44
+    readonly property real dockAt: albumPage.playCenterY - (window.margin + topBar.height / 2)
+    readonly property bool docked: page.contentY >= dockAt && page.contentHeight > page.height
+
+    Binding {
+        target: albumPage
+        property: "playScale"
+        value: {
+            const t = Math.max(0, Math.min(1, (page.contentY - (window.dockAt - 90)) / 90));
+            return 1 - (1 - window.barButton / albumPage.playSize) * t;
+        }
+    }
+    Binding {
+        target: albumPage
+        property: "playHidden"
+        value: topBar.opacity > 0
+    }
+
     GlassPanel {
         id: topBar
         backdrop: scene
@@ -190,39 +210,83 @@ Window {
         edge: window.edge
         accent: Backend.accent
         coverColors: window.coverColors
-        x: page.x + (window.floating ? 24 : 0)
+        // Collapsed, the capsule is a circle centered on the album's play
+        // button (32 px into the page plus half its 58 px).
+        readonly property real buttonCenterX: page.x + 32 + albumPage.playSize / 2
+        readonly property real fullWidth: page.x + page.width - x - 24 - (window.floating ? window.margin : 0)
+        x: buttonCenterX - height / 2
         y: window.margin
-        width: page.width - (window.floating ? 48 + window.margin : 0)
-        height: window.floating ? 60 : 64
+        height: 60
+        width: height
         radius: window.floating ? height / 2 : Theme.radius
-        readonly property real reveal: Math.max(0, Math.min(1, (page.contentY - 200) / 120))
-        opacity: reveal
-        visible: reveal > 0
+        opacity: 0
+        visible: opacity > 0
         fill: Qt.rgba(Backend.tint.r, Backend.tint.g, Backend.tint.b, 0.35)
 
-        Row {
-            anchors.left: parent.left
-            anchors.leftMargin: window.floating ? 8 : 16
+        IconButton {
+            id: barPlay
+            x: (topBar.height - width) / 2
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 14
-            IconButton {
-                width: 44; height: 44
-                icon: Icons.play
-                iconSize: 20
-                color: "#0b0b10"
-                hoverColor: "#0b0b10"
-                background: Backend.accent
-                hoverBackground: Qt.lighter(Backend.accent, 1.12)
-            }
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: window.album?.name ?? ""
-                color: Theme.text
-                font.family: Theme.font
-                font.pixelSize: 22
-                font.weight: Font.Bold
-            }
+            width: window.barButton; height: window.barButton
+            icon: Icons.play
+            iconSize: 20
+            color: "#0b0b10"
+            hoverColor: "#0b0b10"
+            background: Backend.accent
+            hoverBackground: Qt.lighter(Backend.accent, 1.12)
         }
+        Text {
+            id: barTitle
+            anchors.left: barPlay.right
+            anchors.leftMargin: 14
+            anchors.right: parent.right
+            anchors.rightMargin: 20
+            anchors.verticalCenter: parent.verticalCenter
+            text: window.album?.name ?? ""
+            color: Theme.text
+            font.family: Theme.font
+            font.pixelSize: 22
+            font.weight: Font.Bold
+            elide: Text.ElideRight
+            opacity: 0
+            transform: Translate { id: titleShift; x: -16 }
+        }
+
+        states: State {
+            name: "docked"
+            when: window.docked
+            PropertyChanges { topBar.opacity: 1; topBar.width: topBar.fullWidth }
+            PropertyChanges { barTitle.opacity: 1; titleShift.x: 0 }
+        }
+        transitions: [
+            Transition {
+                to: "docked"
+                SequentialAnimation {
+                    PropertyAction { target: topBar; property: "opacity" }
+                    ParallelAnimation {
+                        NumberAnimation { target: topBar; property: "width"; duration: 460; easing.type: Easing.OutQuint }
+                        SequentialAnimation {
+                            PauseAnimation { duration: 120 }
+                            ParallelAnimation {
+                                NumberAnimation { target: barTitle; property: "opacity"; duration: 260 }
+                                NumberAnimation { target: titleShift; property: "x"; duration: 340; easing.type: Easing.OutCubic }
+                            }
+                        }
+                    }
+                }
+            },
+            Transition {
+                from: "docked"
+                SequentialAnimation {
+                    ParallelAnimation {
+                        NumberAnimation { target: barTitle; property: "opacity"; duration: 120 }
+                        NumberAnimation { target: titleShift; property: "x"; duration: 160 }
+                        NumberAnimation { target: topBar; property: "width"; duration: 300; easing.type: Easing.InOutCubic }
+                    }
+                    PropertyAction { target: topBar; property: "opacity" }
+                }
+            }
+        ]
     }
 
     PlayerBar {
@@ -272,7 +336,7 @@ Window {
     }
     Timer {
         id: shotGrab
-        interval: 400
+        interval: Backend.shotSettle
         onTriggered: window.contentItem.grabToImage(result => {
             result.saveToFile(Backend.shotPath);
             Qt.quit();
