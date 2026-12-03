@@ -952,7 +952,7 @@ Window {
         function log(what) {
             const q = JSON.parse(Backend.queueJson);
             console.log("menutest", what, "now", JSON.parse(Backend.nowJson)?.title, "index", Backend.queueIndex, "queue",
-                        q.slice(Backend.queueIndex, Backend.queueIndex + 6).map(e => e.title).join(" | "));
+                        q.slice(Backend.queueIndex, Backend.queueIndex + 6).map(e => e.title + (e.byHand ? "+" : "")).join(" | "));
         }
         onTriggered: {
             const tracks = window.album.tracks;

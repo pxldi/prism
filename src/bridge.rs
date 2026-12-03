@@ -461,6 +461,8 @@ struct QueueEntry {
     cover: Option<String>,
     /// Added by Autoplay when the queue ran out, not chosen by hand.
     autoplay: bool,
+    /// Queued by hand (Play next, Add to queue): shown as "Next in queue".
+    by_hand: bool,
 }
 
 impl Default for BackendRust {
@@ -987,7 +989,7 @@ impl qobject::Backend {
                     "id": e.song.id, "title": e.song.title, "artist": e.song.artist,
                     "coverId": e.song.cover_art, "duration": e.song.duration,
                     "artistId": e.song.artist_id, "albumId": e.album_id,
-                    "starred": e.song.starred.is_some(), "autoplay": e.autoplay,
+                    "starred": e.song.starred.is_some(), "autoplay": e.autoplay, "byHand": e.by_hand,
                 })
             })
             .collect();
@@ -1879,6 +1881,7 @@ impl qobject::Backend {
             return;
         };
         let Some(client) = self.client.clone() else { return };
+        let entries: Vec<QueueEntry> = entries.into_iter().map(|e| QueueEntry { by_hand: true, ..e }).collect();
         let n = entries.len();
         let at = if next {
             cur + 1
@@ -2271,6 +2274,7 @@ fn load_album(client: &Client, id: &str) -> Result<(String, palette::Palette, Sh
             album_name: album.name.clone(),
             cover: cover.clone(),
             autoplay: false,
+            by_hand: false,
         })
         .collect();
     Ok((
@@ -2367,6 +2371,7 @@ fn entry_for(song: Song) -> QueueEntry {
             .map(|c| covers::file_url(&covers::path(c, 128))),
         song,
         autoplay: false,
+        by_hand: false,
     }
 }
 
@@ -2571,6 +2576,7 @@ fn search_page(query: &str, found: crate::subsonic::Found) -> (String, Vec<Queue
                 .as_deref()
                 .map(|c| covers::file_url(&covers::path(c, 128))),
             autoplay: false,
+            by_hand: false,
         })
         .collect();
     let json = json!({ "query": query, "songs": songs, "artists": artists, "albums": albums });
@@ -2617,6 +2623,7 @@ fn mixed_page(
             album_name: song.album.clone(),
             cover: big_cover(song),
             autoplay: false,
+            by_hand: false,
         })
         .collect();
     Ok((
