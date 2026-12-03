@@ -135,13 +135,13 @@ target/release/prism
 `prism check` tests the login. `prism api <method> [key=value ...]` prints a
 read-only API call's answer, which helps when a server behaves differently.
 
-To start prism from the launcher, with its icon in the task bar, install
-the desktop entry and the icon:
+To start prism from the launcher, install it for your user. `tools/install`
+builds the release, puts the binary in `~/.local/bin` and the desktop entry
+and icon under `~/.local/share`. With `--pin` it also pins prism to the task
+bar on your primary screen:
 
 ```sh
-install -Dm755 target/release/prism ~/.local/bin/prism
-install -Dm644 data/dev.pxldi.prism.desktop ~/.local/share/applications/dev.pxldi.prism.desktop
-install -Dm644 data/icons/dev.pxldi.prism.svg ~/.local/share/icons/hicolor/scalable/apps/dev.pxldi.prism.svg
+tools/install --pin
 ```
 
 ## Development
