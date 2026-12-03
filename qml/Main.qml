@@ -399,7 +399,7 @@ Window {
         // turns into a drag, so the buttons under the strip keep working.
         Item {
             x: page.x + 110
-            width: windowButtons.x - x - 8
+            width: (settingsButton.visible ? settingsButton.x : windowButtons.x) - x - 8
             height: window.margin + 64
             DragHandler {
                 target: null
@@ -456,7 +456,9 @@ Window {
             title: window.album?.name ?? ""
             buttonCenterX: page.x + 32 + page.playSize / 2
             dockCenterY: window.margin + barHeight / 2
-            rightEdge: Math.min(windowButtons.x - 12, page.x + page.width - 24)
+            // Ends before the settings gear left of the window buttons.
+            rightEdge: Math.min((settingsButton.visible ? settingsButton.x : windowButtons.x) - 12,
+                                page.x + page.width - 24)
         }
 
         // No login stored: the login page covers the app; the window
