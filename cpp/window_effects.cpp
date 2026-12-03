@@ -57,6 +57,9 @@ void enable_blur_behind(bool enable)
 void use_alpha_buffer()
 {
     QQuickWindow::setDefaultAlphaBuffer(true);
+    // The Wayland app_id. KWin rules and Better Blur DX's class list match
+    // on it, so it must not depend on the binary's file name.
+    QGuiApplication::setDesktopFileName(QStringLiteral("dev.pxldi.prism"));
 }
 
 }
