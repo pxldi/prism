@@ -5,6 +5,7 @@
 #include <QtCore/QHash>
 #include <QtCore/QPointer>
 #include <QtGui/QGuiApplication>
+#include <QtGui/QIcon>
 #include <QtGui/QImage>
 #include <QtGui/QPainter>
 #include <QtGui/QPainterPath>
@@ -185,6 +186,8 @@ void use_alpha_buffer()
     // The Wayland app_id. KWin rules and Better Blur DX's class list match
     // on it, so it must not depend on the binary's file name.
     QGuiApplication::setDesktopFileName(QStringLiteral("dev.pxldi.prism"));
+    // Also without an installed .desktop file, the window carries its icon.
+    QGuiApplication::setWindowIcon(QIcon(QStringLiteral(":/qt/qml/dev/pxldi/prism/icons/dev.pxldi.prism.svg")));
 }
 
 }

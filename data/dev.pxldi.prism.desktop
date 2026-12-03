@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=prism
+GenericName=Music Player
+Comment=Play music from a Subsonic server
+Exec=prism %U
+Icon=dev.pxldi.prism
+Terminal=false
+Categories=AudioVideo;Audio;Player;Music;Qt;
+Keywords=music;subsonic;opensubsonic;player;
+StartupWMClass=dev.pxldi.prism
+SingleMainWindow=true
