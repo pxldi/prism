@@ -33,6 +33,8 @@ pub mod qobject {
         #[namespace = "prism"]
         fn use_alpha_buffer();
         #[namespace = "prism"]
+        fn set_app_icon();
+        #[namespace = "prism"]
         fn set_window_shadow(radius: i32, enable: bool);
     }
 

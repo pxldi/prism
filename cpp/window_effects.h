@@ -19,4 +19,7 @@ void set_window_shadow(int radius, bool enable);
 // the Wayland app_id.
 void use_alpha_buffer();
 
+// Sets the window icon; call after the QGuiApplication exists.
+void set_app_icon();
+
 }

@@ -223,7 +223,13 @@ void use_alpha_buffer()
     // The Wayland app_id. KWin rules and Better Blur DX's class list match
     // on it, so it must not depend on the binary's file name.
     QGuiApplication::setDesktopFileName(QStringLiteral("dev.pxldi.prism"));
+}
+
+void set_app_icon()
+{
     // Also without an installed .desktop file, the window carries its icon.
+    // A PNG icon becomes a QPixmap at once, which needs the QGuiApplication:
+    // this runs after it exists, unlike use_alpha_buffer().
     QGuiApplication::setWindowIcon(QIcon(QStringLiteral(":/qt/qml/dev/pxldi/prism/icons/dev.pxldi.prism.png")));
 }
 
