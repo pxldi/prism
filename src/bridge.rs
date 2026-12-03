@@ -96,6 +96,9 @@ pub mod qobject {
         #[qproperty(QString, notice)]
         /// The logged-in user; only their own playlists can be edited.
         #[qproperty(QString, username)]
+        /// The playing song's lyrics: { id, loading } while they are looked
+        /// up, then { id, source, synced, lines: [{ ms, text }] }.
+        #[qproperty(QString, lyrics_json)]
         #[qproperty(i32, notice_count)]
         /// Goes up whenever a cover arrives, so bindings that asked
         /// `cover_url` for a missing cover ask again.
@@ -216,6 +219,11 @@ pub mod qobject {
         #[qinvokable]
         fn delete_playlist(self: Pin<&mut Backend>, id: &QString);
 
+        /// Looks up the playing song's lyrics. Called by the lyrics view
+        /// only, so songs nobody reads along with are never sent to LRCLIB.
+        #[qinvokable]
+        fn fetch_lyrics(self: Pin<&mut Backend>);
+
         /// Removes the song at `index` from the playlist on screen.
         #[qinvokable]
         fn remove_from_playlist(self: Pin<&mut Backend>, id: &QString, index: i32);
@@ -285,6 +293,7 @@ pub struct BackendRust {
     notice: QString,
     notice_count: i32,
     username: QString,
+    lyrics_json: QString,
     covers_version: i32,
     page_cover: QString,
     /// Covers being fetched, so a row asking twice does not fetch twice.
@@ -394,6 +403,7 @@ impl Default for BackendRust {
             notice: QString::default(),
             notice_count: 0,
             username: QString::default(),
+            lyrics_json: QString::from("null"),
             covers_version: 0,
             page_cover: QString::default(),
             covers_pending: std::collections::HashSet::new(),
@@ -1211,6 +1221,39 @@ impl qobject::Backend {
                     }
                 }
                 Err(e) => this.as_mut().notify(&format!("Could not create the playlist: {e}")),
+            })
+            .ok();
+        });
+    }
+
+    fn fetch_lyrics(mut self: Pin<&mut Self>) {
+        let Some(client) = self.client.clone() else { return };
+        let Some(song) = usize::try_from(self.queue_index)
+            .ok()
+            .and_then(|i| self.queue.get(i))
+            .map(|e| e.song.clone())
+        else {
+            return;
+        };
+        let shown: serde_json::Value = serde_json::from_str(&self.lyrics_json.to_string()).unwrap_or_default();
+        if shown["id"] == song.id.as_str() {
+            return;
+        }
+        let loading = json!({ "id": song.id, "loading": true }).to_string();
+        self.as_mut().set_lyrics_json(QString::from(&loading));
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let found = crate::lyrics::find(&client, &song);
+            let json = json!({
+                "id": song.id, "source": found.source, "synced": found.synced, "lines": found.lines,
+            })
+            .to_string();
+            qt.queue(move |mut this| {
+                // Only if the song is still the one asked about.
+                let still: serde_json::Value = serde_json::from_str(&this.lyrics_json.to_string()).unwrap_or_default();
+                if still["id"] == song.id.as_str() {
+                    this.as_mut().set_lyrics_json(QString::from(&json));
+                }
             })
             .ok();
         });
