@@ -36,6 +36,15 @@ pub fn check() -> Result<(), String> {
         let album = client.album(&first.id)?;
         println!("\n{} - {}: {} songs", album.artist, album.name, album.song.len());
     }
+    println!("\nCover colors (accent | mesh):");
+    for a in albums.iter().take(8) {
+        let Some(id) = a.cover_art.as_deref() else { continue };
+        let path = crate::covers::get(&client, id, 1000)?;
+        let pal = crate::palette::from_image(&std::fs::read(&path).map_err(|e| e.to_string())?);
+        let hex = |c: [u8; 3]| format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]);
+        let mesh: Vec<_> = pal.colors.iter().map(|c| hex(*c)).collect();
+        println!("{:<40} {} | {}", a.name, hex(pal.accent), mesh.join(" "));
+    }
     Ok(())
 }
 

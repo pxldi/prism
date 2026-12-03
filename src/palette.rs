@@ -8,11 +8,19 @@ pub struct Palette {
     pub accent: [u8; 3],
     /// Dark color for the background gradient behind the content.
     pub tint: [u8; 3],
+    /// The cover's main colors, strongest first, for the mesh backdrop.
+    pub colors: [[u8; 3]; MESH_COLORS],
 }
+
+pub const MESH_COLORS: usize = 5;
 
 impl Default for Palette {
     fn default() -> Self {
-        Self { accent: [120, 140, 255], tint: [28, 30, 48] }
+        Self {
+            accent: [120, 140, 255],
+            tint: [28, 30, 48],
+            colors: [[70, 80, 170], [120, 60, 150], [40, 90, 140], [90, 70, 120], [50, 50, 90]],
+        }
     }
 }
 
@@ -50,7 +58,54 @@ pub fn from_image(bytes: &[u8]) -> Palette {
     // text readable, so both get fixed values and keep only hue and saturation.
     let accent = with_min_luminance(hsv_to_rgb(h, (s * 1.1).clamp(0.0, 0.8), 1.0), 0.42);
     let tint = hsv_to_rgb(h, (s * 0.9).clamp(0.0, 0.7), 0.24);
-    Palette { accent: to_u8(accent), tint: to_u8(tint) }
+    Palette { accent: to_u8(accent), tint: to_u8(tint), colors: mesh_colors(&buckets) }
+}
+
+/// Up to five clearly different hues from the cover. Brightness is fixed so
+/// a near-black cover still gives visible blobs and a bright one does not
+/// drown the text; a cover with fewer hues gets lighter and darker variants.
+fn mesh_colors(buckets: &[(f32, [f32; 3]); 19]) -> [[u8; 3]; MESH_COLORS] {
+    // A hue needs 4% of the colored weight, so a few stray pixels do not get
+    // a blob of their own.
+    let total: f32 = buckets[..18].iter().map(|b| b.0).sum();
+    let mut order: Vec<usize> =
+        (0..18).filter(|&i| buckets[i].0 > 0.8 && buckets[i].0 >= total * 0.04).collect();
+    order.sort_by(|&a, &b| buckets[b].0.total_cmp(&buckets[a].0));
+
+    let mut picked: Vec<(f32, f32)> = Vec::new();
+    for i in order {
+        let (w, sum) = buckets[i];
+        let (h, s, _) = rgb_to_hsv([sum[0] / w, sum[1] / w, sum[2] / w]);
+        let far = picked.iter().all(|(ph, _)| {
+            let d = (ph - h).abs();
+            d.min(360.0 - d) >= 30.0
+        });
+        if far {
+            picked.push((h, s));
+        }
+        if picked.len() == MESH_COLORS {
+            break;
+        }
+    }
+    if picked.is_empty() {
+        // Greyscale cover: cool greys.
+        let (w, sum) = buckets[18];
+        let (h, s, _) = if w > 0.0 { rgb_to_hsv([sum[0] / w, sum[1] / w, sum[2] / w]) } else { (230.0, 0.1, 0.0) };
+        picked.push((h, s.min(0.15)));
+    }
+
+    let base = picked.len();
+    let variants = [(0.0, 0.72), (14.0, 0.5), (-14.0, 0.86), (24.0, 0.6), (-24.0, 0.78)];
+    let mut out = [[0u8; 3]; MESH_COLORS];
+    for (n, slot) in out.iter_mut().enumerate() {
+        let (h, s) = picked[n % base];
+        let (shift, v) = if n < base { (0.0, 0.72) } else { variants[(n / base) % variants.len()] };
+        // Washed-out hues get pushed to 0.4 saturation; greys stay grey.
+        let s = if s > 0.18 { s.clamp(0.4, 0.85) } else { s };
+        let rgb = hsv_to_rgb((h + shift).rem_euclid(360.0), s, v);
+        *slot = to_u8(rgb);
+    }
+    out
 }
 
 /// Blue at full value is still dark to the eye, so mix in white until the

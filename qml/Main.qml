@@ -33,6 +33,8 @@ Window {
             anchors.fill: parent
             style: window.backdropStyle
             scroll: page.contentY
+            colors: JSON.parse(Backend.colorsJson)
+            animate: window.active
             cover: window.album?.cover ?? ""
             tint: Backend.tint
             accent: Backend.accent
@@ -99,7 +101,7 @@ Window {
     Shortcut {
         sequence: "Ctrl+B"
         onActivated: {
-            const styles = ["header", "black", "full"];
+            const styles = ["mesh", "header", "black", "full"];
             window.backdropStyle = styles[(styles.indexOf(window.backdropStyle) + 1) % styles.length];
         }
     }

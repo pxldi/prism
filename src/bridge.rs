@@ -39,6 +39,7 @@ pub mod qobject {
         #[qproperty(QColor, accent)]
         #[qproperty(QColor, tint)]
         #[qproperty(QString, backdrop_style)]
+        #[qproperty(QString, colors_json)]
         #[qproperty(QString, shot_path)]
         #[qproperty(i32, shot_delay)]
         #[qproperty(i32, shot_scroll)]
@@ -70,6 +71,7 @@ pub struct BackendRust {
     accent: QColor,
     tint: QColor,
     backdrop_style: QString,
+    colors_json: QString,
     shot_path: QString,
     shot_delay: i32,
     shot_scroll: i32,
@@ -89,8 +91,9 @@ impl Default for BackendRust {
             accent: rgb(p.accent),
             tint: rgb(p.tint),
             backdrop_style: QString::from(
-                &std::env::var("PRISM_BACKDROP").unwrap_or_else(|_| "header".into()),
+                &std::env::var("PRISM_BACKDROP").unwrap_or_else(|_| "mesh".into()),
             ),
+            colors_json: QString::from(&colors_json(&p)),
             shot_path: QString::default(),
             shot_delay: 0,
             shot_scroll: 0,
@@ -99,6 +102,12 @@ impl Default for BackendRust {
             client: None,
         }
     }
+}
+
+fn colors_json(p: &palette::Palette) -> String {
+    let hex: Vec<String> =
+        p.colors.iter().map(|c| format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])).collect();
+    serde_json::to_string(&hex).unwrap_or_default()
 }
 
 fn rgb(c: [u8; 3]) -> QColor {
@@ -165,6 +174,7 @@ impl qobject::Backend {
                     Ok((json, pal)) => {
                         this.as_mut().set_accent(rgb(pal.accent));
                         this.as_mut().set_tint(rgb(pal.tint));
+                        this.as_mut().set_colors_json(QString::from(&colors_json(&pal)));
                         this.as_mut().set_album_json(QString::from(&json));
                     }
                     Err(e) => this.as_mut().set_status(QString::from(&e)),
@@ -218,7 +228,9 @@ fn load_library() -> Result<Library, String> {
             })
         })
         .collect();
-    let first = albums.first().map(|a| a.id.clone());
+    // tools/shot can open another album than the newest.
+    let pick = std::env::var("PRISM_ALBUM").ok().and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
+    let first = albums.get(pick).or(albums.first()).map(|a| a.id.clone());
     Ok((client, serde_json::to_string(&list).unwrap_or_default(), first))
 }
 
