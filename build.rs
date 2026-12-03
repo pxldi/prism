@@ -15,6 +15,10 @@ fn main() {
         "qml/Backdrop.qml",
         "qml/MeshGradient.qml",
         "qml/IconButton.qml",
+        "qml/TopBar.qml",
+        "qml/WindowButtons.qml",
+        "qml/ResizeEdges.qml",
+        "qml/ScrollBar.qml",
     ];
 
     let shaders = compile_shaders(&["lens.frag", "edge.frag"]);

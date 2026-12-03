@@ -19,6 +19,10 @@ QtObject {
     readonly property string more: "M6 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"
     readonly property string back: "M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z"
     readonly property string forward: "M8.59 16.59 10 18l6-6-6-6-1.41 1.41L13.17 12z"
+    readonly property string minimize: "M6 11.25h12v1.5H6z"
+    readonly property string maximize: "M6.5 6.5h11v11h-11zM8 8v8h8V8z"
+    readonly property string restore: "M8.5 5h10.5v10.5h-2.5v-1.5h1V6.5H10v1H8.5zM5 8.5h10.5V19H5zm1.5 1.5v7.5H14V10z"
+    readonly property string close: "M7.05 6 6 7.05 10.95 12 6 16.95 7.05 18 12 13.05 16.95 18 18 16.95 13.05 12 18 7.05 16.95 6 12 10.95z"
     readonly property string queue: "M3 6h12v2H3zm0 5h12v2H3zm0 5h8v2H3zm14-5v8.2a2.5 2.5 0 1 0 2 2.45V13h3v-2z"
 
     function duration(seconds) {

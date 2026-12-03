@@ -12,12 +12,19 @@ Window {
     minimumHeight: 600
     visible: true
     title: album ? album.name + " – prism" : "prism"
-    // Transparent so KWin's blur-behind shows through the backdrop.
+    // No KWin title bar: prism draws its own frame and window buttons.
+    flags: Qt.Window | Qt.FramelessWindowHint
+    // Transparent outside the rounded frame; the frame itself is opaque
+    // unless `translucent` is on.
     color: "transparent"
+
+    // Off while KWin's blur is not available on the owner's desktop: without
+    // blur the desktop would show through sharp.
+    readonly property bool translucent: false
 
     readonly property var albums: JSON.parse(Backend.albumsJson)
     readonly property var album: JSON.parse(Backend.albumJson)
-    readonly property int sidebarWidth: Math.max(280, Math.min(360, width * 0.24))
+    readonly property int sidebarWidth: Math.max(280, Math.min(340, width * 0.23))
     // Ctrl+L switches the layout: "classic" (bars to the edges) or
     // "floating" (islands with margins, capsule player).
     property string look: Backend.look
@@ -25,76 +32,230 @@ Window {
     // Ctrl+E cycles the glass edge, see GlassPanel.edge.
     property string edge: Backend.edge
     readonly property var coverColors: JSON.parse(Backend.colorsJson)
-    readonly property int margin: floating ? 14 : Theme.gap
-    readonly property real panelRadius: floating ? 26 : Theme.radius
-    readonly property int playerHeight: floating ? 72 : 92
-    readonly property int playerBottom: floating ? 18 : Theme.gap
-    readonly property Item panelTint: backdropStyle === "panels" ? panelMesh : null
-    // Ctrl+B cycles through the backdrop styles while the look is undecided.
+    // Ctrl+B cycles through the backdrop styles.
     property string backdropStyle: Backend.backdropStyle
+    readonly property Item panelTint: backdropStyle === "panels" ? panelMesh : null
 
-    Component.onCompleted: Backend.enableWindowBlur(true)
+    readonly property bool maximized: visibility === Window.Maximized || visibility === Window.FullScreen
+    // Concentric corners: panels at the window's corners get the window's
+    // radius minus the margin between them.
+    readonly property int windowRadius: maximized ? 0 : 26
+    readonly property int margin: floating ? 10 : Theme.gap
+    readonly property real panelRadius: floating ? 26 - 10 : Theme.radius
+    readonly property int playerHeight: floating ? 68 : 92
+    readonly property int playerBottom: floating ? 16 : Theme.gap
 
-    // Everything the glass panels blur: backdrop plus the scrolling page.
+    Component.onCompleted: {
+        if (translucent)
+            Backend.enableWindowBlur(true);
+        Backend.windowShadow(26, !maximized);
+    }
+    onMaximizedChanged: Backend.windowShadow(26, !maximized)
+
+    // Everything inside the rounded window shape.
     Item {
-        id: scene
+        id: frame
         anchors.fill: parent
+        layer.enabled: window.windowRadius > 0
+        layer.effect: MultiEffect {
+            maskEnabled: true
+            maskSource: frameMask
+        }
 
-        Backdrop {
+        // Everything the glass panels blur: backdrop plus the scrolling page.
+        Item {
+            id: scene
             anchors.fill: parent
-            style: window.backdropStyle
-            scroll: page.contentY
-            colors: JSON.parse(Backend.colorsJson)
-            animate: window.active
-            cover: window.album?.cover ?? ""
-            tint: Backend.tint
+
+            Rectangle {
+                anchors.fill: parent
+                color: window.translucent ? "transparent" : "#09090d"
+            }
+
+            Backdrop {
+                anchors.fill: parent
+                style: window.backdropStyle
+                scroll: page.contentY
+                colors: window.coverColors
+                animate: window.active
+                cover: window.album?.cover ?? ""
+                tint: Backend.tint
+                accent: Backend.accent
+            }
+
+            Flickable {
+                id: page
+                x: window.sidebarWidth + window.margin * 2
+                width: parent.width - x - (window.floating ? 0 : Theme.gap)
+                height: parent.height
+                contentHeight: albumPage.height
+                boundsBehavior: Flickable.StopAtBounds
+                maximumFlickVelocity: 3200
+                clip: true
+
+                // Content fades out in the gaps above the top bar and below the
+                // player bar, where it would otherwise show unblurred.
+                layer.enabled: true
+                layer.effect: MultiEffect {
+                    maskEnabled: true
+                    maskSource: gapMask
+                    // A threshold in the middle with full spread maps mask alpha
+                    // to output alpha smoothly; the defaults cut hard at zero.
+                    maskThresholdMin: 0.5
+                    maskSpreadAtMin: 1.0
+                }
+
+                AlbumPage {
+                    id: albumPage
+                    width: page.width
+                    album: window.album
+                    accent: Backend.accent
+                    bottomInset: window.playerHeight + window.playerBottom + (window.floating ? 24 : 0)
+                    opacity: 0
+
+                    // Each new album slides in from slightly below.
+                    transform: Translate { id: slide; y: 0 }
+                    Connections {
+                        target: Backend
+                        function onAlbumJsonChanged() { enter.restart() }
+                    }
+                    ParallelAnimation {
+                        id: enter
+                        NumberAnimation { target: albumPage; property: "opacity"; from: 0; to: 1; duration: Theme.slow; easing.type: Easing.OutCubic }
+                        NumberAnimation { target: slide; property: "y"; from: 24; to: 0; duration: Theme.slow; easing.type: Easing.OutCubic }
+                        ScriptAction { script: page.contentY = 0 }
+                    }
+                }
+            }
+        }
+
+        // Move the window by dragging the empty strip above the page;
+        // double-click maximizes. Pointer handlers only take the press once it
+        // turns into a drag, so the buttons under the strip keep working.
+        Item {
+            x: page.x + 110
+            width: windowButtons.x - x - 8
+            height: window.margin + 64
+            DragHandler {
+                target: null
+                grabPermissions: PointerHandler.CanTakeOverFromAnything
+                onActiveChanged: if (active) window.startSystemMove()
+            }
+            TapHandler {
+                onDoubleTapped: window.toggleMaximized()
+            }
+        }
+
+        Sidebar {
+            x: window.margin
+            y: window.margin
+            width: window.sidebarWidth
+            // Floating: the sidebar runs the full height, the player floats
+            // over the page only.
+            height: window.floating ? window.height - window.margin * 2
+                                    : window.height - window.playerHeight - Theme.gap * 3
+            backdrop: scene
+            radius: window.panelRadius
+            edge: window.edge
+            coverColors: window.coverColors
+            tintSource: window.panelTint
+            albums: window.albums
+            currentId: window.album?.id ?? ""
+            accent: Backend.accent
+            onAlbumClicked: id => Backend.openAlbum(id)
+        }
+
+        TopBar {
+            id: topBar
+            backdrop: scene
+            tintSource: window.panelTint
+            edge: window.edge
+            accent: Backend.accent
+            coverColors: window.coverColors
+            page: page
+            albumPage: albumPage
+            title: window.album?.name ?? ""
+            y: window.margin
+            // Collapsed, the capsule is a circle centered on the album's
+            // play button (32 px into the page plus half its size).
+            x: page.x + 32 + albumPage.playSize / 2 - height / 2
+            fullWidth: windowButtons.x - 12 - x
+            dockCenterY: window.margin + height / 2
+        }
+
+        WindowButtons {
+            id: windowButtons
+            backdrop: scene
+            edge: window.edge
+            accent: Backend.accent
+            coverColors: window.coverColors
+            x: window.width - width - window.margin - (window.floating ? 6 : 0)
+            y: window.margin + (topBar.height - height) / 2
+            maximized: window.maximized
+            onMinimize: window.showMinimized()
+            onToggleMaximize: window.toggleMaximized()
+            onClose: window.close()
+        }
+
+        PlayerBar {
+            backdrop: scene
+            tintSource: window.panelTint
+            edge: window.edge
+            coverColors: window.coverColors
+            compact: window.floating
+            // Floating: a capsule centered over the page.
+            width: window.floating ? Math.min(page.width - 48 - window.margin, 920) : window.width - Theme.gap * 2
+            x: window.floating ? page.x + (page.width - window.margin - width) / 2 : Theme.gap
+            y: window.height - height - window.playerBottom
+            height: window.playerHeight
+            radius: window.floating ? height / 2 : Theme.radius
+            album: window.album
             accent: Backend.accent
         }
 
-        Flickable {
-            id: page
-            x: window.sidebarWidth + window.margin * 2
-            width: parent.width - x - (window.floating ? 0 : Theme.gap)
-            height: parent.height
-            contentHeight: albumPage.height
-            boundsBehavior: Flickable.StopAtBounds
-            maximumFlickVelocity: 3200
-            clip: true
+        ScrollBar {
+            flickable: page
+            x: page.x + page.width - width - (window.floating ? window.margin + 4 : 6)
+            y: topBar.y + topBar.height + 8
+            height: window.height - y - window.playerHeight - window.playerBottom - 16
+            accent: Backend.accent
+        }
 
-            // Content fades out in the gaps above the top bar and below the
-            // player bar, where it would otherwise show unblurred.
-            layer.enabled: true
-            layer.effect: MultiEffect {
-                maskEnabled: true
-                maskSource: gapMask
-                // A threshold in the middle with full spread maps mask alpha
-                // to output alpha smoothly; the defaults cut hard at zero.
-                maskThresholdMin: 0.5
-                maskSpreadAtMin: 1.0
-            }
-
-            AlbumPage {
-                id: albumPage
-                width: page.width
-                album: window.album
-                accent: Backend.accent
-                bottomInset: window.playerHeight + window.playerBottom + (window.floating ? 24 : 0)
-                opacity: 0
-
-                // Each new album slides in from slightly below.
-                transform: Translate { id: slide; y: 0 }
-                Connections {
-                    target: Backend
-                    function onAlbumJsonChanged() { enter.restart() }
-                }
-                ParallelAnimation {
-                    id: enter
-                    NumberAnimation { target: albumPage; property: "opacity"; from: 0; to: 1; duration: Theme.slow; easing.type: Easing.OutCubic }
-                    NumberAnimation { target: slide; property: "y"; from: 24; to: 0; duration: Theme.slow; easing.type: Easing.OutCubic }
-                    ScriptAction { script: page.contentY = 0 }
-                }
+        // Connection errors and the first load.
+        Rectangle {
+            anchors.centerIn: parent
+            width: statusText.implicitWidth + 40
+            height: 44
+            radius: 22
+            color: Qt.rgba(0, 0, 0, 0.45)
+            visible: Backend.status !== ""
+            Text {
+                id: statusText
+                anchors.centerIn: parent
+                text: Backend.status
+                color: Theme.text
+                font.family: Theme.font
+                font.pixelSize: 14
             }
         }
+    }
+
+    Rectangle {
+        id: frameMask
+        anchors.fill: parent
+        radius: window.windowRadius
+        visible: false
+        layer.enabled: true
+    }
+
+    // A hairline around the frame, so the window edge reads on dark desktops.
+    Rectangle {
+        anchors.fill: parent
+        radius: window.windowRadius
+        color: "transparent"
+        border.width: 1
+        border.color: Qt.rgba(1, 1, 1, 0.08)
+        visible: !window.maximized
     }
 
     Item {
@@ -134,9 +295,23 @@ Window {
         width: window.width
         height: window.height
         visible: false
-        colors: JSON.parse(Backend.colorsJson)
+        colors: window.coverColors
         fallback: Backend.tint
         active: window.backdropStyle === "panels" && window.active
+    }
+
+    // Resize from the edges and corners of the frameless window.
+    ResizeEdges {
+        anchors.fill: parent
+        enabled: !window.maximized
+        onResize: edges => window.startSystemResize(edges)
+    }
+
+    function toggleMaximized() {
+        if (maximized)
+            showNormal();
+        else
+            showMaximized();
     }
 
     Shortcut {
@@ -160,166 +335,6 @@ Window {
         onActivated: {
             const looks = ["classic", "floating"];
             window.look = looks[(looks.indexOf(window.look) + 1) % looks.length];
-        }
-    }
-
-    Sidebar {
-        x: window.margin
-        y: window.margin
-        width: window.sidebarWidth
-        // Floating: the sidebar runs the full height, the player floats
-        // over the page only.
-        height: window.floating ? window.height - window.margin * 2
-                                : window.height - window.playerHeight - Theme.gap * 3
-        backdrop: scene
-        radius: window.panelRadius
-        edge: window.edge
-        coverColors: window.coverColors
-        tintSource: window.panelTint
-        albums: window.albums
-        currentId: window.album?.id ?? ""
-        accent: Backend.accent
-        onAlbumClicked: id => Backend.openAlbum(id)
-    }
-
-    // Sticky top bar. It grows out of the album's play button: while the
-    // page scrolls, the big button shrinks to the bar button's size, and once
-    // it reaches the bar's spot the capsule unrolls to the right from it.
-    readonly property real barButton: 44
-    readonly property real dockAt: albumPage.playCenterY - (window.margin + topBar.height / 2)
-    readonly property bool docked: page.contentY >= dockAt && page.contentHeight > page.height
-
-    Binding {
-        target: albumPage
-        property: "playScale"
-        value: {
-            const t = Math.max(0, Math.min(1, (page.contentY - (window.dockAt - 90)) / 90));
-            return 1 - (1 - window.barButton / albumPage.playSize) * t;
-        }
-    }
-    Binding {
-        target: albumPage
-        property: "playHidden"
-        value: topBar.opacity > 0
-    }
-
-    GlassPanel {
-        id: topBar
-        backdrop: scene
-        tintSource: window.panelTint
-        edge: window.edge
-        accent: Backend.accent
-        coverColors: window.coverColors
-        // Collapsed, the capsule is a circle centered on the album's play
-        // button (32 px into the page plus half its 58 px).
-        readonly property real buttonCenterX: page.x + 32 + albumPage.playSize / 2
-        readonly property real fullWidth: page.x + page.width - x - 24 - (window.floating ? window.margin : 0)
-        x: buttonCenterX - height / 2
-        y: window.margin
-        height: 60
-        width: height
-        radius: window.floating ? height / 2 : Theme.radius
-        opacity: 0
-        visible: opacity > 0
-        fill: Qt.rgba(Backend.tint.r, Backend.tint.g, Backend.tint.b, 0.35)
-
-        IconButton {
-            id: barPlay
-            x: (topBar.height - width) / 2
-            anchors.verticalCenter: parent.verticalCenter
-            width: window.barButton; height: window.barButton
-            icon: Icons.play
-            iconSize: 20
-            color: "#0b0b10"
-            hoverColor: "#0b0b10"
-            background: Backend.accent
-            hoverBackground: Qt.lighter(Backend.accent, 1.12)
-        }
-        Text {
-            id: barTitle
-            anchors.left: barPlay.right
-            anchors.leftMargin: 14
-            anchors.right: parent.right
-            anchors.rightMargin: 20
-            anchors.verticalCenter: parent.verticalCenter
-            text: window.album?.name ?? ""
-            color: Theme.text
-            font.family: Theme.font
-            font.pixelSize: 22
-            font.weight: Font.Bold
-            elide: Text.ElideRight
-            opacity: 0
-            transform: Translate { id: titleShift; x: -16 }
-        }
-
-        states: State {
-            name: "docked"
-            when: window.docked
-            PropertyChanges { topBar.opacity: 1; topBar.width: topBar.fullWidth }
-            PropertyChanges { barTitle.opacity: 1; titleShift.x: 0 }
-        }
-        transitions: [
-            Transition {
-                to: "docked"
-                SequentialAnimation {
-                    PropertyAction { target: topBar; property: "opacity" }
-                    ParallelAnimation {
-                        NumberAnimation { target: topBar; property: "width"; duration: 460; easing.type: Easing.OutQuint }
-                        SequentialAnimation {
-                            PauseAnimation { duration: 120 }
-                            ParallelAnimation {
-                                NumberAnimation { target: barTitle; property: "opacity"; duration: 260 }
-                                NumberAnimation { target: titleShift; property: "x"; duration: 340; easing.type: Easing.OutCubic }
-                            }
-                        }
-                    }
-                }
-            },
-            Transition {
-                from: "docked"
-                SequentialAnimation {
-                    ParallelAnimation {
-                        NumberAnimation { target: barTitle; property: "opacity"; duration: 120 }
-                        NumberAnimation { target: titleShift; property: "x"; duration: 160 }
-                        NumberAnimation { target: topBar; property: "width"; duration: 300; easing.type: Easing.InOutCubic }
-                    }
-                    PropertyAction { target: topBar; property: "opacity" }
-                }
-            }
-        ]
-    }
-
-    PlayerBar {
-        backdrop: scene
-        tintSource: window.panelTint
-        edge: window.edge
-        coverColors: window.coverColors
-        compact: window.floating
-        // Floating: a capsule centered over the page.
-        width: window.floating ? Math.min(page.width - 48 - window.margin, 900) : window.width - Theme.gap * 2
-        x: window.floating ? page.x + (page.width - window.margin - width) / 2 : Theme.gap
-        y: window.height - height - window.playerBottom
-        height: window.playerHeight
-        radius: window.floating ? height / 2 : Theme.radius
-        album: window.album
-        accent: Backend.accent
-    }
-
-    // Connection errors and the first load.
-    Rectangle {
-        anchors.centerIn: parent
-        width: statusText.implicitWidth + 40
-        height: 44
-        radius: 22
-        color: Qt.rgba(0, 0, 0, 0.45)
-        visible: Backend.status !== ""
-        Text {
-            id: statusText
-            anchors.centerIn: parent
-            text: Backend.status
-            color: Theme.text
-            font.family: Theme.font
-            font.pixelSize: 14
         }
     }
 

@@ -11,7 +11,7 @@ Column {
     // The big play button hands over to the top bar's button: Main shrinks
     // it while it nears the bar and hides it once the bar has taken over.
     property real playScale: 1
-    property bool playHidden: false
+    property real playOpacity: 1
     readonly property real playCenterY: header.height + actions.height / 2
     readonly property real playSize: 58
 
@@ -51,13 +51,24 @@ Column {
             width: 232
             height: 232
 
+            // Two shadows: a wide glow in the album's color, and a tight dark
+            // one that keeps the cover's edge crisp.
             RectangularShadow {
                 anchors.fill: cover
-                offset.y: 18
-                blur: 48
-                spread: -4
-                radius: 10
-                color: Qt.rgba(0, 0, 0, 0.55)
+                offset.y: 26
+                blur: 70
+                spread: 2
+                radius: 12
+                color: Qt.alpha(root.accent, 0.32)
+                Behavior on color { ColorAnimation { duration: Theme.slow } }
+            }
+            RectangularShadow {
+                anchors.fill: cover
+                offset.y: 12
+                blur: 28
+                spread: -6
+                radius: 12
+                color: Qt.rgba(0, 0, 0, 0.5)
             }
 
             Image {
@@ -72,7 +83,7 @@ Column {
             Rectangle {
                 id: coverMask
                 anchors.fill: parent
-                radius: 10
+                radius: 12
                 visible: false
                 layer.enabled: true
             }
@@ -153,7 +164,8 @@ Column {
             IconButton {
                 width: root.playSize; height: root.playSize
                 scale: root.playScale
-                opacity: root.playHidden ? 0 : 1
+                opacity: root.playOpacity
+                glow: Qt.alpha(root.accent, 0.5)
                 icon: Icons.play
                 iconSize: 26
                 color: "#0b0b10"

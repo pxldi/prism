@@ -69,10 +69,47 @@ Item {
             label: qsTr("Your Library")
         }
 
+        // Filter chips. Only albums exist so far; the others are placeholders
+        // for the layout.
+        Row {
+            id: chips
+            anchors.top: libraryHeader.bottom
+            anchors.topMargin: 4
+            x: 16
+            spacing: 8
+            Repeater {
+                model: [qsTr("Albums"), qsTr("Playlists"), qsTr("Artists")]
+                Rectangle {
+                    id: chip
+                    required property string modelData
+                    required property int index
+                    readonly property bool selected: index === 0
+                    width: chipText.implicitWidth + 24
+                    height: 30
+                    radius: 15
+                    color: selected ? Qt.alpha(root.accent, 0.22)
+                         : chipHover.hovered ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.07)
+                    border.width: 1
+                    border.color: selected ? Qt.alpha(root.accent, 0.45) : Qt.rgba(1, 1, 1, 0.08)
+                    Behavior on color { ColorAnimation { duration: Theme.fast } }
+                    HoverHandler { id: chipHover; cursorShape: Qt.PointingHandCursor }
+                    Text {
+                        id: chipText
+                        anchors.centerIn: parent
+                        text: chip.modelData
+                        color: chip.selected ? Theme.text : Theme.textDim
+                        font.family: Theme.font
+                        font.pixelSize: 13
+                        font.weight: Font.Medium
+                    }
+                }
+            }
+        }
+
         ListView {
             id: list
-            anchors.top: libraryHeader.bottom
-            anchors.topMargin: 6
+            anchors.top: chips.bottom
+            anchors.topMargin: 10
             anchors.bottom: parent.bottom
             anchors.left: parent.left
             anchors.right: parent.right
@@ -96,7 +133,7 @@ Item {
                 Rectangle {
                     anchors.fill: parent
                     radius: root.itemRadius
-                    color: entry.selected ? Qt.rgba(1, 1, 1, 0.12)
+                    color: entry.selected ? Qt.alpha(root.accent, 0.16)
                          : tap.pressed ? Theme.pressed
                          : entry.hovered ? Theme.hover : "transparent"
                     Behavior on color { ColorAnimation { duration: Theme.fast } }

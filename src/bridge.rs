@@ -25,6 +25,8 @@ pub mod qobject {
         fn enable_blur_behind(enable: bool);
         #[namespace = "prism"]
         fn use_alpha_buffer();
+        #[namespace = "prism"]
+        fn set_window_shadow(radius: i32, enable: bool);
     }
 
     #[auto_cxx_name]
@@ -58,6 +60,9 @@ pub mod qobject {
 
         #[qinvokable]
         fn enable_window_blur(self: &Backend, enable: bool);
+
+        #[qinvokable]
+        fn window_shadow(self: &Backend, radius: i32, enable: bool);
     }
 
     impl cxx_qt::Threading for Backend {}
@@ -199,6 +204,10 @@ impl qobject::Backend {
 
     fn enable_window_blur(&self, enable: bool) {
         qobject::enable_blur_behind(enable);
+    }
+
+    fn window_shadow(&self, radius: i32, enable: bool) {
+        qobject::set_window_shadow(radius, enable);
     }
 }
 

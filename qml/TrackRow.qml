@@ -31,12 +31,33 @@ Item {
 
         Text {
             anchors.centerIn: parent
+            visible: !root.current
             text: root.track.track ?? (root.index + 1)
-            color: root.current ? root.accent : Theme.textDim
+            color: Theme.textDim
             font.family: Theme.font
             font.pixelSize: 15
+            font.features: { "tnum": 1 }
             opacity: root.hovered ? 0 : 1
             Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+        }
+        // The current track shows level bars instead of its number.
+        Row {
+            anchors.centerIn: parent
+            visible: root.current
+            spacing: 2
+            opacity: root.hovered ? 0 : 1
+            Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+            Repeater {
+                model: [0.55, 1.0, 0.75]
+                Rectangle {
+                    required property real modelData
+                    anchors.bottom: parent.bottom
+                    width: 3
+                    height: 14 * modelData
+                    radius: 1.5
+                    color: root.accent
+                }
+            }
         }
         IconButton {
             anchors.centerIn: parent
@@ -78,17 +99,30 @@ Item {
         }
     }
 
-    Text {
+    // Audio format as a small outlined badge.
+    Rectangle {
         id: format
         anchors.right: heart.left
         anchors.rightMargin: 24
         anchors.verticalCenter: parent.verticalCenter
-        text: root.track.format ?? ""
-        color: Theme.textFaint
-        font.family: Theme.font
-        font.pixelSize: 12
-        font.letterSpacing: 0.6
-        visible: root.parent && root.parent.width > 640
+        width: formatText.implicitWidth + 12
+        height: 18
+        radius: 5
+        color: "transparent"
+        border.width: 1
+        border.color: Qt.rgba(1, 1, 1, root.hovered ? 0.28 : 0.16)
+        visible: formatText.text !== "" && root.width > 560
+        Behavior on border.color { ColorAnimation { duration: Theme.fast } }
+        Text {
+            id: formatText
+            anchors.centerIn: parent
+            text: root.track.format ?? ""
+            color: root.hovered ? Theme.textDim : Theme.textFaint
+            font.family: Theme.font
+            font.pixelSize: 10
+            font.weight: Font.DemiBold
+            font.letterSpacing: 0.8
+        }
     }
 
     IconButton {
