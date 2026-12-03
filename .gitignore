@@ -1,0 +1,6 @@
+/target/
+/build/
+*.qmlc
+.qmlls.ini
+/CLAUDE.local.md
+/.claude/settings.local.json
