@@ -1,0 +1,56 @@
+//! Terminal commands. `prism login` exists so the password is typed into a
+//! hidden prompt and goes straight into the keyring.
+
+use std::io::{self, BufRead, Write};
+
+use crate::credentials::{self, Credentials};
+use crate::subsonic::Client;
+
+pub fn login() -> Result<(), String> {
+    let existing = credentials::load().ok().flatten();
+    let url = prompt("Server URL", existing.as_ref().map(|c| c.url.as_str()))?;
+    let username = prompt("Username", existing.as_ref().map(|c| c.username.as_str()))?;
+    let password = rpassword::prompt_password("Password: ").map_err(|e| e.to_string())?;
+    let creds = Credentials { url: url.trim_end_matches('/').to_string(), username, password };
+
+    print!("Checking login... ");
+    io::stdout().flush().ok();
+    Client::new(creds.clone()).ping()?;
+    println!("ok");
+
+    credentials::store(&creds)?;
+    println!("Saved to the keyring (service \"prism\").");
+    Ok(())
+}
+
+/// Prints what the GUI would load, to debug the server side without Qt.
+pub fn check() -> Result<(), String> {
+    let creds = credentials::load()?.ok_or("no login stored, run `prism login`")?;
+    let client = Client::new(creds);
+    client.ping()?;
+    let albums = client.album_list("newest", 10)?;
+    for a in &albums {
+        println!("{}  {} - {} ({:?})", a.id, a.artist, a.name, a.year);
+    }
+    if let Some(first) = albums.first() {
+        let album = client.album(&first.id)?;
+        println!("\n{} - {}: {} songs", album.artist, album.name, album.song.len());
+    }
+    Ok(())
+}
+
+fn prompt(label: &str, default: Option<&str>) -> Result<String, String> {
+    match default {
+        Some(d) => print!("{label} [{d}]: "),
+        None => print!("{label}: "),
+    }
+    io::stdout().flush().ok();
+    let mut line = String::new();
+    io::stdin().lock().read_line(&mut line).map_err(|e| e.to_string())?;
+    let line = line.trim();
+    match (line.is_empty(), default) {
+        (true, Some(d)) => Ok(d.to_string()),
+        (true, None) => Err(format!("{label} is required")),
+        (false, _) => Ok(line.to_string()),
+    }
+}
