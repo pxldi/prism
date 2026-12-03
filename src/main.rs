@@ -2,6 +2,7 @@ mod bridge;
 mod cli;
 mod covers;
 mod credentials;
+mod mpris;
 mod palette;
 mod playback;
 mod player;

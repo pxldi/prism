@@ -9,6 +9,7 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QColor, QString};
 use serde_json::json;
 
+use crate::mpris::{Command, Mpris, Update};
 use crate::playback::{Report, Session};
 use crate::player::{Player, PlayerEvent};
 use crate::subsonic::{Album, Client, Song};
@@ -142,6 +143,7 @@ pub struct BackendRust {
     reports: Option<Sender<Report>>,
     /// mpv's pause flag; `playing` also needs a current track.
     paused: bool,
+    mpris: Option<Mpris>,
 }
 
 struct ShownAlbum {
@@ -195,6 +197,7 @@ impl Default for BackendRust {
             session: Session::default(),
             reports: None,
             paused: false,
+            mpris: None,
         }
     }
 }
@@ -327,6 +330,12 @@ impl qobject::Backend {
                     });
                     player.set_volume(self.volume);
                     self.as_mut().rust_mut().player = Some(player);
+                    let qt = self.qt_thread();
+                    let mpris = Mpris::spawn(move |command| {
+                        qt.queue(move |this| this.on_mpris_command(command)).ok();
+                    });
+                    mpris.send(Update::Volume(self.volume));
+                    self.as_mut().rust_mut().mpris = Some(mpris);
                 }
                 Err(e) => {
                     self.as_mut().set_status(QString::from(&e));
@@ -377,22 +386,60 @@ impl qobject::Backend {
     }
 
     fn seek(self: Pin<&mut Self>, fraction: f64) {
+        let seconds = fraction.clamp(0.0, 1.0) * self.duration;
+        self.seek_to(seconds);
+    }
+
+    fn seek_to(&self, seconds: f64) {
         if let Some(player) = self.player.as_ref() {
-            player.seek(fraction.clamp(0.0, 1.0) * self.duration);
+            player.seek(seconds.clamp(0.0, self.duration.max(0.0)));
         }
     }
 
     fn set_output_volume(mut self: Pin<&mut Self>, volume: f64) {
+        let volume = volume.clamp(0.0, 1.0);
         if let Some(player) = self.player.as_ref() {
             player.set_volume(volume);
         }
-        self.as_mut().set_volume(volume.clamp(0.0, 1.0));
+        if let Some(mpris) = self.mpris.as_ref() {
+            mpris.send(Update::Volume(volume));
+        }
+        self.as_mut().set_volume(volume);
+    }
+
+    fn on_mpris_command(mut self: Pin<&mut Self>, command: Command) {
+        match command {
+            Command::PlayPause => self.toggle_pause(),
+            Command::Play | Command::Pause | Command::Stop => {
+                let pause = !matches!(command, Command::Play);
+                if let Some(player) = self.player.as_ref() {
+                    player.set_paused(pause);
+                }
+            }
+            Command::Next => self.next(),
+            Command::Previous => self.previous(),
+            Command::SeekBy(d) => self.seek_to(self.position + d),
+            Command::SeekTo(s) => self.seek_to(s),
+            Command::Volume(v) => self.as_mut().set_output_volume(v),
+        }
+    }
+
+    fn publish_status(&self) {
+        if let Some(mpris) = self.mpris.as_ref() {
+            mpris.send(Update::Status {
+                playing: self.playing,
+                has_track: self.session.current_id().is_some(),
+            });
+        }
     }
 
     fn on_player_event(mut self: Pin<&mut Self>, event: PlayerEvent) {
         let reports = match event {
             PlayerEvent::Position(p) => {
                 self.as_mut().set_position(p);
+                if let Some(mpris) = self.mpris.as_ref() {
+                    mpris.send(Update::Position(p));
+                }
                 self.as_mut().rust_mut().session.on_position(p)
             }
             PlayerEvent::Duration(d) => {
@@ -404,6 +451,7 @@ impl qobject::Backend {
                 self.as_mut().rust_mut().paused = p;
                 let has_track = self.session.current_id().is_some();
                 self.as_mut().set_playing(!p && has_track);
+                self.publish_status();
                 self.as_mut().rust_mut().session.on_paused(p)
             }
             PlayerEvent::Index(i) => {
@@ -416,6 +464,20 @@ impl qobject::Backend {
                     })
                 });
                 let has_track = now.is_some();
+                if let Some(mpris) = self.mpris.as_ref() {
+                    let entry = usize::try_from(i).ok().and_then(|i| self.queue.get(i).map(|e| (i, e)));
+                    mpris.send(match entry {
+                        Some((index, e)) => Update::Track {
+                            index,
+                            title: e.song.title.clone(),
+                            artist: e.song.artist.clone(),
+                            album: e.album_name.clone(),
+                            art: e.cover.clone(),
+                            seconds: e.song.duration as f64,
+                        },
+                        None => Update::NoTrack,
+                    });
+                }
                 self.as_mut().set_queue_index(i as i32);
                 self.as_mut().set_now_json(QString::from(
                     &now.map(|n| n.to_string()).unwrap_or_else(|| "null".into()),
@@ -423,15 +485,22 @@ impl qobject::Backend {
                 self.as_mut().set_position(0.0);
                 let playing = has_track && !self.paused;
                 self.as_mut().set_playing(playing);
+                self.publish_status();
                 reports
             }
             PlayerEvent::Idle(idle) => {
                 if idle {
                     self.as_mut().set_playing(false);
+                    self.publish_status();
                 }
                 vec![]
             }
-            PlayerEvent::Seeked => self.as_mut().rust_mut().session.on_seeked(),
+            PlayerEvent::Seeked => {
+                if let (Some(mpris), Some(player)) = (self.mpris.as_ref(), self.player.as_ref()) {
+                    mpris.send(Update::Seeked(player.position()));
+                }
+                self.as_mut().rust_mut().session.on_seeked()
+            }
             PlayerEvent::Error(e) => {
                 eprintln!("prism: {e}");
                 vec![]

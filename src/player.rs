@@ -137,6 +137,10 @@ impl Player {
         self.set_paused(false);
     }
 
+    pub fn position(&self) -> f64 {
+        self.mpv.get_property::<f64>("time-pos").unwrap_or(0.0)
+    }
+
     pub fn seek(&self, seconds: f64) {
         let _ = self.cmd("seek", &[&format!("{seconds:.3}"), "absolute"]);
     }

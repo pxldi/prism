@@ -5,6 +5,7 @@ edition = "2024"
 license = "GPL-3.0-or-later"
 
 [dependencies]
+async-channel = "=2.5.0"
 cxx = "=1.0.205"
 dirs = "=6.0.0"
 getrandom = "=0.3.4"
@@ -13,10 +14,12 @@ keyring-core = "=1.1.0"
 libc = "=0.2.191"
 libmpv2 = { version = "=7.0.1", default-features = false }
 md5 = "=0.8.0"
+mpris-server = { version = "=0.11.0", features = ["tokio"] }
 reqwest = { version = "=0.13.5", default-features = false, features = ["blocking", "json", "query", "rustls"] }
 rpassword = "=7.4.0"
 serde = { version = "=1.0.228", features = ["derive"] }
 serde_json = "=1.0.145"
+tokio = { version = "=1.54.1", features = ["rt"] }
 zbus-secret-service-keyring-store = { version = "=1.0.1", features = ["rt-tokio-crypto-rust"] }
 cxx-qt = "=0.10.0"
 cxx-qt-lib = { version = "=0.10.0", features = ["qt_full"] }
