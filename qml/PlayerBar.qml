@@ -20,13 +20,19 @@ GlassPanel {
     signal toggleQueue
     // The playing track, or null before anything was played.
     readonly property var track: JSON.parse(Backend.nowJson)
-    // Right-click anywhere on the bar: the playing song's menu.
-    TapHandler {
-        enabled: root.track !== null
-        acceptedButtons: Qt.RightButton
-        onTapped: point => Menus.open("song", { id: root.track.id, name: root.track.title, artistId: root.track.artistId,
-                                                albumId: root.track.albumId, starred: root.track.starred },
-                                      root, point.position.x, point.position.y)
+    // The bar floats over the page: clicks and hover on it must not reach
+    // the rows below. Its controls sit above this. A right-click anywhere
+    // on the bar opens the playing song's menu.
+    HoverHandler { blocking: true }
+    MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.AllButtons
+        onClicked: mouse => {
+            if (mouse.button === Qt.RightButton && root.track)
+                Menus.open("song", { id: root.track.id, name: root.track.title, artistId: root.track.artistId,
+                                     albumId: root.track.albumId, starred: root.track.starred },
+                           this, mouse.x, mouse.y);
+        }
     }
     readonly property bool playing: Backend.playing
     readonly property real length: Backend.duration > 0 ? Backend.duration : (track?.duration ?? 0)

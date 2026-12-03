@@ -111,6 +111,14 @@ Item {
         width: height + Math.max(0, root.rightEdge - x - height) * root.dock
         radius: height / 2
         opacity: Math.min(1, root.dock * 2.5)
+        // Docked over the page, the bar keeps clicks and hover from the
+        // rows below it.
+        HoverHandler { blocking: true; enabled: root.dock > 0.5 }
+        MouseArea {
+            anchors.fill: parent
+            enabled: root.dock > 0.5
+            acceptedButtons: Qt.AllButtons
+        }
     }
 
     IconButton {
