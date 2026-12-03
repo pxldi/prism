@@ -88,6 +88,9 @@ pub mod qobject {
         #[qproperty(QString, audio_devices_json)]
         #[qproperty(bool, lrclib)]
         #[qproperty(bool, translucent_window)]
+        /// The player's glass: "liquid" (default) or "classic" (PRISM_PILL),
+        /// for comparing the two.
+        #[qproperty(QString, pill_glass)]
         #[qproperty(bool, playing)]
         #[qproperty(f64, position)]
         #[qproperty(f64, duration)]
@@ -345,6 +348,7 @@ pub struct BackendRust {
     audio_devices_json: QString,
     lrclib: bool,
     translucent_window: bool,
+    pill_glass: QString,
     playing: bool,
     position: f64,
     duration: f64,
@@ -465,6 +469,7 @@ impl Default for BackendRust {
             audio_devices_json: QString::from("[]"),
             lrclib: saved.lrclib,
             translucent_window: saved.translucent,
+            pill_glass: QString::from(&std::env::var("PRISM_PILL").unwrap_or_else(|_| "liquid".into())),
             playing: false,
             position: 0.0,
             duration: 0.0,

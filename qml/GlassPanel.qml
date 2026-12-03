@@ -24,6 +24,16 @@ Item {
     // on its own. Lens mode still needs its own capture.
     property Item blurSource: null
     readonly property bool shared: blurSource !== null && !lens
+    // Liquid glass (shaders/liquid.frag): the scene behind bends like
+    // through a thick lens instead of only blurring. Needs the window's
+    // sharp scene capture beside the blurred one.
+    property bool liquid: false
+    property Item sharpSource: null
+    // How much of the sharp scene shows in the middle, and the detail
+    // strength (text) from which the glass frosts over it; 0 = never.
+    property real liquidSharpness: 0.4
+    property real liquidEdgeFrost: 0.22
+    readonly property bool liquidOn: liquid && shared && sharpSource !== null
     // Edge treatment: "plain" (gradient hairline), "lens" (the backdrop
     // bends at the edges, shaders/lens.frag), or one of the light modes in
     // shaders/edge.frag: "grain", "prism", "aurora".
@@ -83,7 +93,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: root.radius
-        color: Qt.rgba(0.04, 0.04, 0.06, 0.7)
+        color: Qt.rgba(0.04, 0.04, 0.06, root.liquidOn ? 0.2 : 0.7)
     }
 
     MultiEffect {
@@ -105,7 +115,25 @@ Item {
 
     ShaderEffect {
         anchors.fill: parent
-        visible: root.shared
+        visible: root.liquidOn
+        property var sharp: root.sharpSource
+        property var blurred: root.blurSource
+        property size size: Qt.size(width, height)
+        property point offset: Qt.point(root.sampleRect.x, root.sampleRect.y)
+        property size sourceSize: root.blurSource ? Qt.size(root.blurSource.width, root.blurSource.height) : Qt.size(1, 1)
+        property real radius: root.radius
+        property real bezel: Math.min(width, height) / 2
+        property real strength: 16
+        property real magnify: 1.12
+        property real sharpness: root.liquidSharpness
+        property real highlight: 1.0
+        property real edgeFrost: root.liquidEdgeFrost
+        fragmentShader: "qrc:/qt/qml/dev/pxldi/prism/shaders/liquid.frag.qsb"
+    }
+
+    ShaderEffect {
+        anchors.fill: parent
+        visible: root.shared && !root.liquidOn
         property var source: root.blurSource
         property size size: Qt.size(width, height)
         property point offset: Qt.point(root.sampleRect.x, root.sampleRect.y)
