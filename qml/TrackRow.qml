@@ -133,11 +133,10 @@ Item {
             font.weight: Font.Medium
             elide: Text.ElideRight
         }
-        LinkText {
+        ArtistLinks {
             width: Math.min(parent.width, implicitWidth)
-            text: root.track.artist
-            enabled: !!root.track.artistId
-            onActivated: Backend.openArtist(root.track.artistId)
+            credit: root.track.artist ?? ""
+            artistId: root.track.artistId ?? ""
             color: root.hovered ? Theme.text : Theme.textDim
             font.family: Theme.font
             font.pixelSize: 14

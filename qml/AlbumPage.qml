@@ -202,13 +202,13 @@ ListView {
             Row {
                 spacing: 6
                 topPadding: 6
-                LinkText {
+                ArtistLinks {
                     visible: !root.artist
-                    text: root.liked ? qsTr("Your favorites")
+                    credit: root.liked ? qsTr("Your favorites")
                         : (root.album?.kind === "playlist" ? (root.album?.owner ?? "") : (root.album?.artist ?? ""))
-                    // An album's artist leads to the artist page.
-                    enabled: root.album?.kind === "album" && !!root.album?.artistId
-                    onActivated: Backend.openArtist(root.album.artistId)
+                    // An album's artists lead to their pages.
+                    linked: root.album?.kind === "album"
+                    artistId: root.album?.artistId ?? ""
                     color: Theme.text
                     font.family: Theme.font
                     font.pixelSize: 15

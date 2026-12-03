@@ -19,6 +19,7 @@ fn main() {
         "qml/SvgIcon.qml",
         "qml/QueuePanel.qml",
         "qml/LinkText.qml",
+        "qml/ArtistLinks.qml",
         "qml/Cards.qml",
         "qml/SearchPage.qml",
         "qml/HomePage.qml",
