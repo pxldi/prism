@@ -62,19 +62,9 @@ Item {
             active: root.current
             opacity: root.hovered ? 0 : 1
             Behavior on opacity { NumberAnimation { duration: Theme.fast } }
-            sourceComponent: Row {
-                spacing: 2
-                Repeater {
-                    model: [0.55, 1.0, 0.75]
-                    Rectangle {
-                        required property real modelData
-                        anchors.bottom: parent.bottom
-                        width: 3
-                        height: 14 * modelData
-                        radius: 1.5
-                        color: root.accent
-                    }
-                }
+            sourceComponent: PlayingBars {
+                playing: root.playing
+                color: root.accent
             }
         }
         // The play button exists only while the row is hovered.

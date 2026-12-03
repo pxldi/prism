@@ -25,6 +25,7 @@ fn main() {
         "qml/HomePage.qml",
         "qml/NavArrows.qml",
         "qml/PlayButton.qml",
+        "qml/PlayingBars.qml",
         "qml/ContextMenu.qml",
         "qml/ConfirmDialog.qml",
         "qml/LyricsPage.qml",
