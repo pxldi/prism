@@ -228,6 +228,20 @@ pub mod qobject {
         #[qinvokable]
         fn fetch_lyrics(self: Pin<&mut Backend>);
 
+        /// Removes the song at `index` from the queue. Only songs after the
+        /// one playing can go.
+        #[qinvokable]
+        fn remove_from_queue(self: Pin<&mut Backend>, index: i32);
+
+        /// Moves a coming song from `from` to `to` (both after the one
+        /// playing).
+        #[qinvokable]
+        fn move_in_queue(self: Pin<&mut Backend>, from: i32, to: i32);
+
+        /// Removes everything after the song playing.
+        #[qinvokable]
+        fn clear_queue(self: Pin<&mut Backend>);
+
         /// Removes the song at `index` from the playlist on screen.
         #[qinvokable]
         fn remove_from_playlist(self: Pin<&mut Backend>, id: &QString, index: i32);
@@ -1234,6 +1248,92 @@ impl qobject::Backend {
         });
     }
 
+    fn remove_from_queue(mut self: Pin<&mut Self>, index: i32) {
+        let Some(cur) = usize::try_from(self.queue_index).ok() else {
+            return;
+        };
+        let Some(index) = usize::try_from(index)
+            .ok()
+            .filter(|i| *i > cur && *i < self.queue.len())
+        else {
+            return;
+        };
+        if let Some(player) = self.player.as_ref()
+            && let Err(e) = player.remove(index)
+        {
+            self.as_mut().notify(&format!("Could not remove: {e}"));
+            return;
+        }
+        let mut rust = self.as_mut().rust_mut();
+        let (queue, order, natural) = remove_entry(
+            std::mem::take(&mut rust.queue),
+            std::mem::take(&mut rust.order),
+            std::mem::take(&mut rust.natural),
+            index,
+        );
+        rust.queue = queue;
+        rust.order = order;
+        rust.natural = natural;
+        if index <= cur + rust.queued_ahead {
+            rust.queued_ahead = rust.queued_ahead.saturating_sub(1);
+        }
+        let ids = rust.queue.iter().map(|e| e.song.id.clone()).collect();
+        rust.session.reorder(ids, cur);
+        self.as_mut().publish_queue();
+    }
+
+    fn move_in_queue(mut self: Pin<&mut Self>, from: i32, to: i32) {
+        let Some(cur) = usize::try_from(self.queue_index).ok() else {
+            return;
+        };
+        let len = self.queue.len();
+        let valid = |i: i32| usize::try_from(i).ok().filter(|i| *i > cur && *i < len);
+        let (Some(from), Some(to)) = (valid(from), valid(to)) else {
+            return;
+        };
+        if from == to {
+            return;
+        }
+        if let Some(player) = self.player.as_ref()
+            && let Err(e) = player.move_entry(from, to)
+        {
+            self.as_mut().notify(&format!("Could not move: {e}"));
+            return;
+        }
+        let mut rust = self.as_mut().rust_mut();
+        let entry = rust.queue.remove(from);
+        rust.queue.insert(to, entry);
+        let slot = rust.order.remove(from);
+        rust.order.insert(to, slot);
+        let ids = rust.queue.iter().map(|e| e.song.id.clone()).collect();
+        rust.session.reorder(ids, cur);
+        self.as_mut().publish_queue();
+    }
+
+    fn clear_queue(mut self: Pin<&mut Self>) {
+        let Some(cur) = usize::try_from(self.queue_index).ok().filter(|i| *i < self.queue.len()) else {
+            return;
+        };
+        if let Some(player) = self.player.as_ref() {
+            for index in (cur + 1..self.queue.len()).rev() {
+                if let Err(e) = player.remove(index) {
+                    self.as_mut().notify(&format!("Could not clear: {e}"));
+                    return;
+                }
+            }
+        }
+        let mut rust = self.as_mut().rust_mut();
+        rust.queue.truncate(cur + 1);
+        // What is left plays in the order shown; shuffle starts over from it.
+        rust.natural = rust.queue.clone();
+        rust.order = (0..rust.queue.len()).collect();
+        rust.queued_ahead = 0;
+        let ids = rust.queue.iter().map(|e| e.song.id.clone()).collect();
+        rust.session.reorder(ids, cur);
+        self.as_mut().publish_queue();
+        self.as_mut().notify("Cleared the queue");
+    }
+
     fn fetch_lyrics(mut self: Pin<&mut Self>) {
         let Some(client) = self.client.clone() else { return };
         let Some(song) = usize::try_from(self.queue_index)
@@ -1719,6 +1819,27 @@ fn load_album(client: &Client, id: &str) -> Result<(String, palette::Palette, Sh
     ))
 }
 
+/// Takes the song at `index` (in play order) out of the queue, out of the
+/// page order it came from, and out of the map between the two.
+fn remove_entry<T>(
+    mut queue: Vec<T>,
+    mut order: Vec<usize>,
+    mut natural: Vec<T>,
+    index: usize,
+) -> (Vec<T>, Vec<usize>, Vec<T>) {
+    queue.remove(index);
+    let gone = order.remove(index);
+    if gone < natural.len() {
+        natural.remove(gone);
+    }
+    for slot in order.iter_mut() {
+        if *slot > gone {
+            *slot -= 1;
+        }
+    }
+    (queue, order, natural)
+}
+
 /// A song as a queue entry, with the small cover MPRIS shows.
 fn entry_for(song: Song) -> QueueEntry {
     QueueEntry {
@@ -1984,5 +2105,23 @@ fn shuffle_in_place(items: &mut [usize]) {
         x ^= x << 17;
         let j = (x % (i as u64 + 1)) as usize;
         items.swap(i, j);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::remove_entry;
+
+    #[test]
+    fn removing_from_a_shuffled_queue_keeps_the_page_order_in_step() {
+        // Page order a b c d, shuffled to c a d b.
+        let natural = vec!["a", "b", "c", "d"];
+        let order = vec![2, 0, 3, 1];
+        let queue: Vec<_> = order.iter().map(|&i| natural[i]).collect();
+        let (queue, order, natural) = remove_entry(queue, order, natural, 2);
+        assert_eq!(queue, vec!["c", "a", "b"]);
+        assert_eq!(natural, vec!["a", "b", "c"]);
+        let rebuilt: Vec<_> = order.iter().map(|&i| natural[i]).collect();
+        assert_eq!(rebuilt, queue);
     }
 }

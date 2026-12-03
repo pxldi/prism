@@ -161,6 +161,17 @@ impl Player {
             .set_property("loop-playlist", if mode == "all" { "inf" } else { "no" });
     }
 
+    pub fn remove(&self, index: usize) -> Result<(), String> {
+        self.cmd("playlist-remove", &[&index.to_string()])
+    }
+
+    /// Moves the entry at `from` so it ends up at index `to`. mpv's own
+    /// target is the entry to go before, one further when moving down.
+    pub fn move_entry(&self, from: usize, to: usize) -> Result<(), String> {
+        let before = if from < to { to + 1 } else { to };
+        self.cmd("playlist-move", &[&from.to_string(), &before.to_string()])
+    }
+
     pub fn play_index(&self, index: usize) {
         let _ = self.mpv.set_property("playlist-pos", index as i64);
         self.set_paused(false);
