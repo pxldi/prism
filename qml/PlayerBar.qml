@@ -63,18 +63,22 @@ GlassPanel {
                 anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 3
-                Text {
-                    width: parent.width
+                LinkText {
+                    width: Math.min(parent.width, implicitWidth)
                     text: root.track?.title ?? qsTr("Nothing playing")
+                    enabled: !!root.track?.albumId
+                    onActivated: Backend.openAlbum(root.track.albumId)
                     color: Theme.text
                     font.family: Theme.font
                     font.pixelSize: 15
                     font.weight: Font.Medium
                     elide: Text.ElideRight
                 }
-                Text {
-                    width: parent.width
+                LinkText {
+                    width: Math.min(parent.width, implicitWidth)
                     text: root.track?.artist ?? ""
+                    enabled: !!root.track?.artistId
+                    onActivated: Backend.openArtist(root.track.artistId)
                     color: Theme.textDim
                     font.family: Theme.font
                     font.pixelSize: 13
@@ -245,18 +249,22 @@ GlassPanel {
                 anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 2
-                Text {
-                    width: parent.width
+                LinkText {
+                    width: Math.min(parent.width, implicitWidth)
                     text: root.track?.title ?? qsTr("Nothing playing")
+                    enabled: !!root.track?.albumId
+                    onActivated: Backend.openAlbum(root.track.albumId)
                     color: Theme.text
                     font.family: Theme.font
                     font.pixelSize: 15
                     font.weight: Font.Medium
                     elide: Text.ElideRight
                 }
-                Text {
-                    width: parent.width
+                LinkText {
+                    width: Math.min(parent.width, implicitWidth)
                     text: root.track?.artist ?? ""
+                    enabled: !!root.track?.artistId
+                    onActivated: Backend.openArtist(root.track.artistId)
                     color: Theme.textDim
                     font.family: Theme.font
                     font.pixelSize: 13

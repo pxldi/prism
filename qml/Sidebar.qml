@@ -147,8 +147,7 @@ Item {
                 readonly property bool selected: modelData.id === root.currentId
                 readonly property bool hovered: hover.hovered
 
-                // Artist pages do not exist yet, so artists take no click.
-                HoverHandler { id: hover; cursorShape: entry.artist ? Qt.ArrowCursor : Qt.PointingHandCursor }
+                HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
 
                 Rectangle {
                     anchors.fill: parent
@@ -216,7 +215,6 @@ Item {
 
                 TapHandler {
                     id: tap
-                    enabled: !entry.artist
                     onTapped: root.itemClicked(entry.modelData.kind, entry.modelData.id)
                 }
             }

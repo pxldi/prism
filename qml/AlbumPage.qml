@@ -26,7 +26,8 @@ ListView {
     readonly property bool liked: album?.kind === "liked"
     // Songs from different albums (liked songs, a playlist): rows show
     // cover and album.
-    readonly property bool mixed: liked || album?.kind === "playlist"
+    readonly property bool artist: album?.kind === "artist"
+    readonly property bool mixed: liked || artist || album?.kind === "playlist"
     readonly property bool coverReady: liked || (headerItem?.coverReady ?? false)
     // Playback state of this page, for the play button and the rows.
     readonly property bool queued: album !== null && Backend.queueSource === album.id
@@ -75,13 +76,14 @@ ListView {
             width: 232
             height: 232
 
-            // Tight, so it stays inside the page's clip on the left.
+            // Tight, so it stays inside the page's clip on the left; the
+            // same shape as the cover (a circle for artists).
             RectangularShadow {
                 anchors.fill: parent
                 offset.y: 12
                 blur: 28
                 spread: -6
-                radius: 12
+                radius: root.artist ? width / 2 : 12
                 color: Qt.rgba(0, 0, 0, 0.5)
             }
 
@@ -89,7 +91,7 @@ ListView {
                 id: cover
                 anchors.fill: parent
                 visible: !root.liked
-                radius: 12
+                radius: root.artist ? width / 2 : 12
                 // Small cached cover first, the 1000 px one once it is there.
                 source: root.liked ? "" : Backend.pageCover
             }
@@ -127,7 +129,7 @@ ListView {
             spacing: 10
 
             Text {
-                text: root.mixed ? qsTr("Playlist") : qsTr("Album")
+                text: root.artist ? qsTr("Artist") : (root.mixed ? qsTr("Playlist") : qsTr("Album"))
                 color: Theme.text
                 font.family: Theme.font
                 font.pixelSize: 14
@@ -151,9 +153,13 @@ ListView {
             Row {
                 spacing: 6
                 topPadding: 6
-                Text {
+                LinkText {
+                    visible: !root.artist
                     text: root.liked ? qsTr("Your favorites")
                         : (root.album?.kind === "playlist" ? (root.album?.owner ?? "") : (root.album?.artist ?? ""))
+                    // An album's artist leads to the artist page.
+                    enabled: root.album?.kind === "album" && !!root.album?.artistId
+                    onActivated: Backend.openArtist(root.album.artistId)
                     color: Theme.text
                     font.family: Theme.font
                     font.pixelSize: 15
@@ -161,8 +167,9 @@ ListView {
                 }
                 Text {
                     readonly property var a: root.album
-                    text: a ? [a.year, qsTr("%n songs", "", a.tracks.length), Icons.longDuration(a.duration)]
-                              .filter(x => x).map(x => "• " + x).join("  ") : ""
+                    text: !a ? "" : root.artist ? qsTr("%n releases", "", a.releaseCount ?? 0)
+                        : [a.year, qsTr("%n songs", "", a.tracks.length), Icons.longDuration(a.duration)]
+                              .filter(x => x).map(x => "• " + x).join("  ")
                     color: Theme.textDim
                     font.family: Theme.font
                     font.pixelSize: 15
@@ -199,13 +206,41 @@ ListView {
                 showDot: true
                 onClicked: Backend.toggleShuffle()
             }
-            IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.heartOutline; iconSize: 26; width: 44; height: 44; hoverBackground: "transparent"; visible: !root.mixed }
+            // Likes the album or artist, which adds it to the library.
+            IconButton {
+                readonly property bool liked: {
+                    const id = root.album?.id ?? "";
+                    const changes = JSON.parse(Backend.starChanges);
+                    return id in changes ? changes[id] : !!root.album?.starred;
+                }
+                anchors.verticalCenter: parent.verticalCenter
+                visible: !root.mixed || root.artist
+                icon: liked ? Icons.heart : Icons.heartOutline
+                iconSize: 26; width: 44; height: 44
+                color: liked ? root.accent : Theme.textDim
+                hoverColor: liked ? Qt.lighter(root.accent, 1.15) : Theme.text
+                hoverBackground: "transparent"
+                onClicked: Backend.togglePageStar()
+            }
             IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.more; iconSize: 26; width: 44; height: 44; hoverBackground: "transparent" }
+        }
+
+        // Artists: a "Popular" heading instead of column titles.
+        Text {
+            x: 32
+            y: root.headerHeight + root.actionsHeight + 4
+            visible: root.artist
+            text: qsTr("Popular")
+            color: Theme.text
+            font.family: Theme.font
+            font.pixelSize: 22
+            font.weight: Font.Bold
         }
 
         // Column titles, at the same x as the row columns (TrackRow).
         Item {
             id: columns
+            visible: !root.artist
             x: 32
             y: root.headerHeight + root.actionsHeight
             width: root.width - 64
@@ -288,5 +323,55 @@ ListView {
         }
     }
 
-    footer: Item { width: 1; height: root.bottomInset + 32 }
+    // Artists: the discography and the biography below the popular songs.
+    footer: Column {
+        width: root.width
+        spacing: 0
+
+        Cards {
+            x: 32; width: root.width - 64; topPadding: 28
+            title: qsTr("Albums")
+            items: root.artist ? root.releaseCards(root.album?.albums) : []
+            onOpened: id => Backend.openAlbum(id)
+        }
+        Cards {
+            x: 32; width: root.width - 64; topPadding: 28
+            title: qsTr("Singles and EPs")
+            items: root.artist ? root.releaseCards(root.album?.singles) : []
+            onOpened: id => Backend.openAlbum(id)
+        }
+
+        Column {
+            visible: root.artist && !!root.album?.bio
+            x: 32
+            width: root.width - 64
+            topPadding: 28
+            spacing: 12
+            Text {
+                text: qsTr("About")
+                color: Theme.text
+                font.family: Theme.font
+                font.pixelSize: 22
+                font.weight: Font.Bold
+            }
+            Text {
+                width: parent.width
+                text: root.album?.bio ?? ""
+                color: Theme.textDim
+                font.family: Theme.font
+                font.pixelSize: 15
+                lineHeight: 1.3
+                wrapMode: Text.WordWrap
+                maximumLineCount: 6
+                elide: Text.ElideRight
+            }
+        }
+
+        Item { width: 1; height: root.bottomInset + 32 }
+    }
+
+    function releaseCards(list) {
+        return (list ?? []).map(r => ({ id: r.id, name: r.name, coverId: r.coverId,
+                                        sub: [r.year, r.type].filter(x => x).join(" • ") }));
+    }
 }

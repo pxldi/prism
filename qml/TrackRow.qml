@@ -130,9 +130,11 @@ Item {
             font.weight: Font.Medium
             elide: Text.ElideRight
         }
-        Text {
-            width: parent.width
+        LinkText {
+            width: Math.min(parent.width, implicitWidth)
             text: root.track.artist
+            enabled: !!root.track.artistId
+            onActivated: Backend.openArtist(root.track.artistId)
             color: root.hovered ? Theme.text : Theme.textDim
             font.family: Theme.font
             font.pixelSize: 14
@@ -141,11 +143,13 @@ Item {
         }
     }
 
-    Text {
+    LinkText {
         x: root.albumX
-        width: root.addedX - x - 24
+        width: Math.min(root.addedX - x - 24, implicitWidth)
         anchors.verticalCenter: parent.verticalCenter
         visible: root.showColumns
+        enabled: !!root.track.albumId
+        onActivated: Backend.openAlbum(root.track.albumId)
         text: root.track.album ?? ""
         color: root.hovered ? Theme.text : Theme.textDim
         font.family: Theme.font

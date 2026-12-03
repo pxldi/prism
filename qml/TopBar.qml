@@ -38,7 +38,34 @@ Item {
     readonly property bool past: page.scrollY >= dockAt && page.maxScrollY > 0
 
     property real dock: past ? 1 : 0
-    Behavior on dock { NumberAnimation { duration: 440; easing.type: Easing.OutCubic } }
+    Behavior on dock {
+        enabled: !root.instant && !Backend.busy
+        NumberAnimation { duration: 440; easing.type: Easing.OutCubic }
+    }
+    // Loading a page: the new model arrives through bindings before any
+    // handler runs, so the bar stops animating while the page loads and for
+    // a moment after.
+    Connections {
+        target: Backend
+        function onBusyChanged() {
+            if (!Backend.busy)
+                root.resetForNewPage();
+        }
+    }
+    // A new page is not a scroll: the bar goes without morphing into the
+    // new page's play button.
+    // Held for a moment: the ListView settles its position for the new
+    // model a few events later than the switch itself.
+    property bool instant: false
+    function resetForNewPage() {
+        instant = true;
+        instantEnd.restart();
+    }
+    Timer {
+        id: instantEnd
+        interval: 300
+        onTriggered: root.instant = false
+    }
 
     readonly property bool shown: past || dock > 0.001
 
