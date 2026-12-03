@@ -64,6 +64,7 @@ pub mod qobject {
         #[qproperty(bool, test_switch)]
         #[qproperty(bool, test_menu)]
         #[qproperty(bool, test_playlist)]
+        #[qproperty(bool, test_sync)]
         /// tools/shot: open the right-click menu before the shot.
         #[qproperty(QString, shot_menu)]
         /// tools/shot: start with the queue panel open.
@@ -130,6 +131,11 @@ pub mod qobject {
 
         #[qinvokable]
         fn refresh(self: Pin<&mut Backend>);
+
+        /// Reloads the sidebar library, without changing the page on
+        /// screen; changes made in other clients show up.
+        #[qinvokable]
+        fn reload_library(self: Pin<&mut Backend>);
 
         /// Checks the login against the server and, if it works, stores it
         /// in the keyring and loads the library.
@@ -324,6 +330,7 @@ pub struct BackendRust {
     test_switch: bool,
     test_menu: bool,
     test_playlist: bool,
+    test_sync: bool,
     shot_menu: QString,
     shot_queue: bool,
     shot_play: bool,
@@ -443,6 +450,7 @@ impl Default for BackendRust {
             test_switch: std::env::var_os("PRISM_TEST_SWITCH").is_some(),
             test_menu: std::env::var_os("PRISM_TEST_MENU").is_some(),
             test_playlist: std::env::var_os("PRISM_TEST_PLAYLIST").is_some(),
+            test_sync: std::env::var_os("PRISM_TEST_SYNC").is_some(),
             shot_menu: QString::from(&std::env::var("PRISM_MENU").unwrap_or_default()),
             shot_queue: std::env::var_os("PRISM_QUEUE").is_some_and(|s| !s.is_empty()),
             shot_play: std::env::var_os("PRISM_PLAY").is_some_and(|s| !s.is_empty()),
@@ -1678,11 +1686,12 @@ impl qobject::Backend {
         self.as_mut().set_notice_count(count);
     }
 
-    /// Reloads the sidebar library, without changing the page on screen.
     fn reload_library(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
         std::thread::spawn(move || {
             if let Ok((_, library, _)) = load_library() {
+                // The setter skips an unchanged library, so the sidebar
+                // keeps its scroll position.
                 qt.queue(move |mut this| this.as_mut().set_library_json(QString::from(&library)))
                     .ok();
             }

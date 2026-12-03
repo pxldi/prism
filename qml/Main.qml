@@ -25,6 +25,34 @@ Window {
     readonly property bool translucent: blurAvailable && Backend.translucentWindow
     onTranslucentChanged: Backend.enableWindowBlur(translucent, windowRadius)
 
+    // Changes made elsewhere (Aurral's web UI, another player, a phone) show
+    // up when the window comes to the front, at most every 30 s, and every
+    // 5 minutes while it stays there: the library, and Home or the liked
+    // songs or playlist on screen, which keep their scroll position.
+    property real lastSync: Date.now()
+    function sync() {
+        if (Backend.needsLogin || Backend.busy || Date.now() - lastSync < 30000)
+            return;
+        lastSync = Date.now();
+        Backend.reloadLibrary();
+        if (view === "home") {
+            Backend.openHome();
+        } else if (view === "page" && album && (album.kind === "liked" || album.kind === "playlist")) {
+            keepScroll = page.scrollY;
+            if (album.kind === "liked")
+                Backend.openLiked();
+            else
+                Backend.openPlaylist(album.id);
+        }
+    }
+    onActiveChanged: if (active) sync()
+    Timer {
+        interval: 5 * 60 * 1000
+        repeat: true
+        running: window.active
+        onTriggered: window.sync()
+    }
+
     // Playlists, liked albums and liked artists, newest first.
     readonly property var library: JSON.parse(Backend.libraryJson)
     readonly property var album: JSON.parse(Backend.albumJson)
@@ -322,6 +350,10 @@ Window {
             function onBusyChanged() {
                 if (Backend.busy)
                     window.leftAt = window.scrollOf(window.view);
+                // A reload that changed nothing sent no new page; the next
+                // page must not inherit the scroll kept for it.
+                else
+                    Qt.callLater(() => window.keepScroll = -1);
             }
             function onAlbumJsonChanged() {
                 const keep = window.keepScroll;
@@ -933,6 +965,19 @@ Window {
             case 9: log("after next"); Backend.clearQueue(); break;
             case 10: log("cleared"); Qt.quit(); break;
             }
+        }
+    }
+
+    // PRISM_TEST_SYNC: sync every 3 s, ignoring the 30 s pause, and log the
+    // test playlists another instance makes.
+    Timer {
+        interval: 3000
+        repeat: true
+        running: Backend.testSync && !Backend.needsLogin
+        onTriggered: {
+            window.lastSync = 0;
+            window.sync();
+            console.log("synctest", JSON.stringify(window.library.filter(i => i.name.startsWith("prism test")).map(i => i.name)));
         }
     }
 
