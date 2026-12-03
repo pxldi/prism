@@ -70,6 +70,8 @@ Item {
                             () => Backend.setStar(k, it.id, !liked), { active: liked }));
         }
 
+        if (k === "song" && it.queueIndex > 0)
+            keep.push(entry(qsTr("Remove from queue"), Icons.close, () => Backend.removeFromQueue(it.queueIndex)));
         if (k === "song" && it.playlistId)
             keep.push(entry(qsTr("Remove from this playlist"), Icons.close, () => {
                 root.pageEdited();

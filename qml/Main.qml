@@ -859,7 +859,12 @@ Window {
             case 4: log("queued 4th"); Backend.next(); break;
             case 5: log("after next"); Backend.addToPlaylist(JSON.parse(Backend.libraryJson).find(i => i.kind === "playlist").id,
                                                              "album", window.album.id); break;
-            case 6: console.log("menutest notice", Backend.notice); Qt.quit(); break;
+            case 6: console.log("menutest notice", Backend.notice);
+                    Backend.removeFromQueue(Backend.queueIndex + 2); break;
+            case 7: log("removed 3rd next"); Backend.moveInQueue(Backend.queueIndex + 1, Backend.queueIndex + 3); break;
+            case 8: log("moved 1st next to 3rd"); Backend.next(); break;
+            case 9: log("after next"); Backend.clearQueue(); break;
+            case 10: log("cleared"); Qt.quit(); break;
             }
         }
     }
