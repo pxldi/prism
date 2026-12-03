@@ -123,7 +123,7 @@ Item {
             boundsBehavior: Flickable.StopAtBounds
             interactive: false
 
-            SmoothScroll { flickable: list; step: 132 }
+            SmoothScroll { flickable: list; step: 90 }
 
             delegate: Item {
                 id: entry

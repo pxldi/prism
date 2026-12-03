@@ -16,7 +16,7 @@ WheelHandler {
 
     required property Flickable flickable
     // px per wheel notch
-    property real step: 150
+    property real step: 100
     property real touchpadFactor: 1.3
     // Spring stiffness, 1/s. A critically damped spring settles in about
     // 5 / rate seconds: 22 gives about 230 ms for a notch.
@@ -83,7 +83,7 @@ WheelHandler {
             speed = 0;
         }
         const now = Date.now();
-        boost = now - lastNotch < 90 ? Math.min(boost * 1.3, 2.5) : 1;
+        boost = now - lastNotch < 90 ? Math.min(boost * 1.15, 1.6) : 1;
         lastNotch = now;
         gliding = false;
         rate = wheelRate;
