@@ -242,6 +242,21 @@ GlassPanel {
             asynchronous: true
             mipmap: true
         }
+        // The playing track's cover carries the level bars, as in the rows
+        // on the pages. Only that row builds them.
+        Loader {
+            anchors.fill: thumb
+            active: row.current
+            sourceComponent: Rectangle {
+                radius: 4
+                color: Qt.rgba(0, 0, 0, 0.45)
+                PlayingBars {
+                    anchors.centerIn: parent
+                    playing: Backend.playing
+                    color: "white"
+                }
+            }
+        }
         Column {
             anchors.left: thumb.right
             anchors.leftMargin: 12
