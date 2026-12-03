@@ -88,6 +88,17 @@ Item {
         layer.enabled: true
     }
 
+    // Glass over other content (a popup, the queue, the window buttons):
+    // clicks and hover on it must not reach what lies below. Its own
+    // controls sit above this.
+    property bool blocking: false
+    HoverHandler { enabled: root.blocking; blocking: true }
+    MouseArea {
+        anchors.fill: parent
+        enabled: root.blocking
+        acceptedButtons: Qt.AllButtons
+    }
+
     // The scene under the panel is partly transparent, so the blurred copy
     // alone would let the sharp original show through. This base hides it.
     Rectangle {

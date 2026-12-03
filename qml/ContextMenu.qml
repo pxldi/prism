@@ -134,6 +134,7 @@ Item {
 
     // Everything outside the menu: a press or a scroll closes it and goes no
     // further, so a right-click elsewhere does not open a second menu.
+    HoverHandler { enabled: root.opened; blocking: true }
     MouseArea {
         anchors.fill: parent
         enabled: root.opened
@@ -152,6 +153,7 @@ Item {
         coverColors: root.coverColors
         fill: root.fill
         radius: 14
+        blocking: true
         width: 252
         height: column.implicitHeight + 12
         opacity: root.opened ? 1 : 0
@@ -254,6 +256,7 @@ Item {
         coverColors: root.coverColors
         fill: root.fill
         radius: 14
+        blocking: true
         width: 236
         height: Math.min(list.contentHeight, 360) + 12
         x: panel.x + panel.width + width + 4 < root.width ? panel.x + panel.width + 4 : panel.x - width - 4

@@ -24,9 +24,13 @@ Item {
         anchors.fill: parent
         radius: Window.window ? Window.window.windowRadius ?? 0 : 0
         color: Qt.rgba(0.04, 0.04, 0.06, 0.55)
-        DragHandler {
-            target: null
-            onActiveChanged: if (active) root.Window.window.startSystemMove()
+        // Covers the app: nothing below takes clicks or hover. A press on
+        // the empty space moves the window.
+        HoverHandler { blocking: true }
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+            onPressed: mouse => { if (mouse.button === Qt.LeftButton) root.Window.window.startSystemMove(); }
         }
     }
 
@@ -39,6 +43,7 @@ Item {
         coverColors: root.coverColors
         fill: Qt.rgba(0.06, 0.06, 0.09, 0.7)
         radius: 26
+        blocking: true
         width: 420
         height: column.implicitHeight + 64
         anchors.centerIn: parent
