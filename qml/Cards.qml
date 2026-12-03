@@ -1,8 +1,12 @@
 import QtQuick
+import QtQuick.Effects
 import dev.pxldi.prism
 
 // A heading and a wrapping grid of cover cards (albums, artists). Covers are
 // rounded on disk and fetched when the card first shows; artists are round.
+// As a shelf (Home) the cards stay in one row that runs to the edge and
+// fades out there, so resizing shows more or less of them instead of
+// adding and dropping whole cards.
 Column {
     id: root
 
@@ -10,6 +14,7 @@ Column {
     // [{ id, name, coverId, sub }]; `sub` is the line under the name.
     property var items: []
     property bool round: false
+    property bool shelf: false
     // What the cards are, for the right-click menu.
     property string kind: "album"
     signal opened(string id)
@@ -25,8 +30,25 @@ Column {
         font.weight: Font.Bold
     }
 
-    Flow {
+    Item {
+        id: strip
         width: parent.width
+        height: flow.height
+        clip: root.shelf
+        // The fade only when the row is wider than the space.
+        layer.enabled: root.shelf && flow.width > width
+        layer.effect: MultiEffect {
+            maskEnabled: true
+            maskSource: fadeMask
+            // Mask alpha maps to output alpha smoothly (see Main.qml).
+            maskThresholdMin: 0.5
+            maskSpreadAtMin: 1.0
+        }
+
+    Flow {
+        id: flow
+        // A shelf never wraps: it is as wide as all its cards.
+        width: root.shelf ? root.items.length * 184 - 8 : strip.width
         spacing: 8
         Repeater {
             model: root.items
@@ -85,6 +107,24 @@ Column {
                     font.pixelSize: 13
                     elide: Text.ElideRight
                 }
+            }
+        }
+    }
+    }
+
+    Item {
+        id: fadeMask
+        width: strip.width
+        height: strip.height
+        visible: false
+        layer.enabled: root.shelf
+        Rectangle {
+            anchors.fill: parent
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.0; color: "white" }
+                GradientStop { position: Math.max(0, 1 - 96 / Math.max(1, fadeMask.width)); color: "white" }
+                GradientStop { position: 1.0; color: "transparent" }
             }
         }
     }
