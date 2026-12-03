@@ -1,0 +1,77 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A newer push to the same branch makes the older run pointless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# The jobs only read the code. A public repo runs this workflow for forks'
+# pull requests too, so it gets no more than that.
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # prism targets Qt 6.12, KF6 and libmpv 0.42. Ubuntu's runners ship none
+    # of them in those versions; Arch ships all of them.
+    container: archlinux:base-devel
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_HOME: /github/home/.cargo
+    steps:
+      - name: Install toolchain and libraries
+        run: >
+          pacman -Syu --noconfirm --needed
+          git rust clang cmake ninja pkgconf
+          qt6-base qt6-declarative qt6-shadertools qt6-svg qt6-tools
+          kwindowsystem mpv
+
+      - uses: actions/checkout@v4
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            /github/home/.cargo/registry
+            /github/home/.cargo/git
+            target
+          key: cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-
+
+      - name: Build
+        run: cargo build --locked
+
+      - name: Test
+        run: cargo test --locked
+
+  # Release notes will be generated from commit subjects, and a subject that
+  # is not a Conventional Commit drops out of them. Merge commits are GitHub's.
+  commits:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check commit subjects follow Conventional Commits
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          pattern='(feat|fix|perf|refactor|docs|test|build|ci|chore|style|revert)(\([a-z0-9._/-]+\))?!?: .+'
+          bad=$(git log --no-merges --format='%h %s' "$BASE..$HEAD" | grep -Ev "^[0-9a-f]+ ($pattern|Revert \")" || true)
+          if [ -n "$bad" ]; then
+            echo "::error::Commit subjects must follow Conventional Commits (see AGENTS.md):"
+            echo "$bad"
+            exit 1
+          fi
