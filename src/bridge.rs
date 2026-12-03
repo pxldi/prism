@@ -835,6 +835,11 @@ impl qobject::Backend {
             self.as_mut().set_status(QString::from(&e));
             return;
         }
+        // mpv reports a position only when it differs from the last one it
+        // reported; a new queue starting where the old one stood (both at 0)
+        // sends nothing, and the old song would stay on screen. So the start
+        // is applied here; mpv's own report of it later changes nothing.
+        self.as_mut().on_player_event(PlayerEvent::Index(first as i64));
         self.as_mut().set_queue_source(QString::from(&source));
         self.as_mut().publish_queue();
         self.save_state();
