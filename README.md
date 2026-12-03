@@ -184,8 +184,7 @@ tools/install --pin
 - Pushing a tag `vX.Y.Z` builds a release: a tarball with the binary, the
   desktop entry and the icons, and notes written by
   [git-cliff](https://github.com/orhun/git-cliff) from the commits since the
-  previous tag (`cliff.toml`). `packaging/aur` holds the `PKGBUILD` for the
-  AUR package `prism-player`.
+  previous tag (`cliff.toml`).
 
 ## Thanks and sources
 
