@@ -121,7 +121,9 @@ impl Player {
         for url in urls {
             self.cmd("loadfile", &[url, "append"])?;
         }
-        self.mpv.set_property("playlist-pos", start as i64).map_err(|e| e.to_string())?;
+        self.mpv
+            .set_property("playlist-pos", start as i64)
+            .map_err(|e| e.to_string())?;
         self.mpv.set_property("pause", paused).map_err(|e| e.to_string())
     }
 
@@ -142,8 +144,12 @@ impl Player {
 
     /// "off", "all" (the queue) or "one" (the current track).
     pub fn set_repeat(&self, mode: &str) {
-        let _ = self.mpv.set_property("loop-file", if mode == "one" { "inf" } else { "no" });
-        let _ = self.mpv.set_property("loop-playlist", if mode == "all" { "inf" } else { "no" });
+        let _ = self
+            .mpv
+            .set_property("loop-file", if mode == "one" { "inf" } else { "no" });
+        let _ = self
+            .mpv
+            .set_property("loop-playlist", if mode == "all" { "inf" } else { "no" });
     }
 
     pub fn play_index(&self, index: usize) {

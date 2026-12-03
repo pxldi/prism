@@ -30,23 +30,36 @@ fn main() {
         "qml/SmoothScroll.qml",
     ];
 
-    let shaders = compile_shaders(&["lens.frag", "edge.frag", "dither.frag", "mesh.frag", "glass.frag", "round.frag"]);
+    let shaders = compile_shaders(&[
+        "lens.frag",
+        "edge.frag",
+        "dither.frag",
+        "mesh.frag",
+        "glass.frag",
+        "round.frag",
+    ]);
 
     // KWindowSystem ships no pkg-config file, only CMake config, so its
     // include path and library are named here directly.
     println!("cargo::rustc-link-lib=KF6WindowSystem");
-    let builder = CxxQtBuilder::new_qml_module(QmlModule::new("dev.pxldi.prism")
-        .qml_files(qml)
-        .qml_file(QmlFile::from("qml/Theme.qml").singleton(true))
-        .qml_file(QmlFile::from("qml/Icons.qml").singleton(true)))
-        .files(["src/bridge.rs"])
-        .qt_module("Gui")
-        .qt_module("Quick")
-        .include_dir("cpp")
-        .cpp_file("cpp/window_effects.cpp")
-        .qrc_resources(QResources::new().resource(QResource::new().files(shaders)));
+    let builder = CxxQtBuilder::new_qml_module(
+        QmlModule::new("dev.pxldi.prism")
+            .qml_files(qml)
+            .qml_file(QmlFile::from("qml/Theme.qml").singleton(true))
+            .qml_file(QmlFile::from("qml/Icons.qml").singleton(true)),
+    )
+    .files(["src/bridge.rs"])
+    .qt_module("Gui")
+    .qt_module("Quick")
+    .include_dir("cpp")
+    .cpp_file("cpp/window_effects.cpp")
+    .qrc_resources(QResources::new().resource(QResource::new().files(shaders)));
     // SAFETY: only adds an include path to the C++ compiler.
-    let builder = unsafe { builder.cc_builder(|cc| { cc.include("/usr/include/KF6/KWindowSystem"); }) };
+    let builder = unsafe {
+        builder.cc_builder(|cc| {
+            cc.include("/usr/include/KF6/KWindowSystem");
+        })
+    };
     builder.build();
 }
 

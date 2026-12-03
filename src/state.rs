@@ -20,7 +20,12 @@ pub struct State {
 
 impl Default for State {
     fn default() -> Self {
-        Self { volume: 0.7, shuffle: false, repeat: "off".into(), source: String::new() }
+        Self {
+            volume: 0.7,
+            shuffle: false,
+            repeat: "off".into(),
+            source: String::new(),
+        }
     }
 }
 
@@ -39,8 +44,16 @@ pub fn load() -> State {
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default();
     State {
-        volume: if state.volume.is_finite() { state.volume.clamp(0.0, 1.0) } else { 0.7 },
-        repeat: if ["off", "all", "one"].contains(&state.repeat.as_str()) { state.repeat } else { "off".into() },
+        volume: if state.volume.is_finite() {
+            state.volume.clamp(0.0, 1.0)
+        } else {
+            0.7
+        },
+        repeat: if ["off", "all", "one"].contains(&state.repeat.as_str()) {
+            state.repeat
+        } else {
+            "off".into()
+        },
         ..state
     }
 }
@@ -50,7 +63,9 @@ impl State {
     /// half a file behind.
     pub fn save(&self) {
         let Some(path) = path() else { return };
-        let Ok(json) = serde_json::to_vec_pretty(self) else { return };
+        let Ok(json) = serde_json::to_vec_pretty(self) else {
+            return;
+        };
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }

@@ -289,9 +289,7 @@ impl Default for BackendRust {
             album_json: QString::from("null"),
             accent: rgb(p.accent),
             tint: rgb(p.tint),
-            backdrop_style: QString::from(
-                &std::env::var("PRISM_BACKDROP").unwrap_or_else(|_| "mesh".into()),
-            ),
+            backdrop_style: QString::from(&std::env::var("PRISM_BACKDROP").unwrap_or_else(|_| "mesh".into())),
             colors_json: QString::from(&colors_json(&p)),
             look: QString::from(&std::env::var("PRISM_LOOK").unwrap_or_else(|_| "floating".into())),
             edge: QString::from(&std::env::var("PRISM_EDGE").unwrap_or_else(|_| "aurora".into())),
@@ -320,15 +318,15 @@ impl Default for BackendRust {
             queue_json: QString::from("[]"),
             search_json: QString::from("null"),
             home_json: QString::from("null"),
-            start_view: QString::from(
-                if std::env::var("PRISM_START").is_ok_and(|s| s == "home") {
-                    "home"
-                } else if std::env::var_os("PRISM_ALBUM").is_some() || std::env::var_os("PRISM_START").is_some_and(|s| !s.is_empty()) {
-                    "page"
-                } else {
-                    "home"
-                },
-            ),
+            start_view: QString::from(if std::env::var("PRISM_START").is_ok_and(|s| s == "home") {
+                "home"
+            } else if std::env::var_os("PRISM_ALBUM").is_some()
+                || std::env::var_os("PRISM_START").is_some_and(|s| !s.is_empty())
+            {
+                "page"
+            } else {
+                "home"
+            }),
             search_query: String::new(),
             search_songs: Vec::new(),
             natural: Vec::new(),
@@ -355,8 +353,11 @@ impl Default for BackendRust {
 }
 
 fn colors_json(p: &palette::Palette) -> String {
-    let hex: Vec<String> =
-        p.colors.iter().map(|c| format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])).collect();
+    let hex: Vec<String> = p
+        .colors
+        .iter()
+        .map(|c| format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]))
+        .collect();
     serde_json::to_string(&hex).unwrap_or_default()
 }
 
@@ -408,22 +409,18 @@ impl qobject::Backend {
                     this.as_mut().set_status(QString::from(""));
                     // tools/shot: START=liked or START=playlist opens that first.
                     let start = std::env::var("PRISM_START").unwrap_or_default();
-                    let first_playlist = serde_json::from_str::<serde_json::Value>(&library)
-                        .ok()
-                        .and_then(|v| {
-                            v.as_array()?
-                                .iter()
-                                .find(|i| i["kind"] == "playlist")
-                                .and_then(|i| i["id"].as_str().map(str::to_string))
-                        });
-                    let first_artist = serde_json::from_str::<serde_json::Value>(&library)
-                        .ok()
-                        .and_then(|v| {
-                            v.as_array()?
-                                .iter()
-                                .find(|i| i["kind"] == "artist")
-                                .and_then(|i| i["id"].as_str().map(str::to_string))
-                        });
+                    let first_playlist = serde_json::from_str::<serde_json::Value>(&library).ok().and_then(|v| {
+                        v.as_array()?
+                            .iter()
+                            .find(|i| i["kind"] == "playlist")
+                            .and_then(|i| i["id"].as_str().map(str::to_string))
+                    });
+                    let first_artist = serde_json::from_str::<serde_json::Value>(&library).ok().and_then(|v| {
+                        v.as_array()?
+                            .iter()
+                            .find(|i| i["kind"] == "artist")
+                            .and_then(|i| i["id"].as_str().map(str::to_string))
+                    });
                     let home = this.start_view.to_string() == "home";
                     // Home loads in any case: it is also there when the
                     // window starts on another page.
@@ -536,7 +533,8 @@ impl qobject::Backend {
         let qt = self.qt_thread();
         std::thread::spawn(move || {
             let json = load_home(&client);
-            qt.queue(move |mut this| this.as_mut().set_home_json(QString::from(&json))).ok();
+            qt.queue(move |mut this| this.as_mut().set_home_json(QString::from(&json)))
+                .ok();
         });
     }
 
@@ -682,14 +680,21 @@ impl qobject::Backend {
                 if this.player.is_some() {
                     return;
                 }
-                let index = saved.current.as_ref().and_then(|c| saved.entry.iter().position(|s| &s.id == c)).unwrap_or(0);
+                let index = saved
+                    .current
+                    .as_ref()
+                    .and_then(|c| saved.entry.iter().position(|s| &s.id == c))
+                    .unwrap_or(0);
                 let queue = saved
                     .entry
                     .into_iter()
                     .map(|song| QueueEntry {
                         album_id: song.album_id.clone().unwrap_or_default(),
                         album_name: song.album.clone(),
-                        cover: song.cover_art.as_deref().map(|c| covers::file_url(&covers::path(c, 128))),
+                        cover: song
+                            .cover_art
+                            .as_deref()
+                            .map(|c| covers::file_url(&covers::path(c, 128))),
                         song,
                     })
                     .collect();
@@ -779,7 +784,9 @@ impl qobject::Backend {
     }
 
     fn play_queue_index(self: Pin<&mut Self>, index: i32) {
-        let Some(i) = usize::try_from(index).ok().filter(|i| *i < self.queue.len()) else { return };
+        let Some(i) = usize::try_from(index).ok().filter(|i| *i < self.queue.len()) else {
+            return;
+        };
         if let Some(player) = self.player.as_ref() {
             player.play_index(i);
         }
@@ -851,7 +858,9 @@ impl qobject::Backend {
             return QString::from(&covers::file_url(&path));
         }
         let key = format!("{id}|{size}|{radius}");
-        let Some(client) = self.client.clone() else { return QString::default() };
+        let Some(client) = self.client.clone() else {
+            return QString::default();
+        };
         if self.as_mut().rust_mut().covers_pending.insert(key.clone()) {
             let qt = self.qt_thread();
             std::thread::spawn(move || {
@@ -884,7 +893,11 @@ impl qobject::Backend {
             return;
         }
         let small = covers::path(&cover_id, 128);
-        let placeholder = if small.exists() { covers::file_url(&small) } else { String::new() };
+        let placeholder = if small.exists() {
+            covers::file_url(&small)
+        } else {
+            String::new()
+        };
         self.as_mut().set_page_cover(QString::from(&placeholder));
         let Some(client) = self.client.clone() else { return };
         let qt = self.qt_thread();
@@ -923,7 +936,10 @@ impl qobject::Backend {
     fn fetch_playing_cover(self: Pin<&mut Self>) {
         let Some(client) = self.client.clone() else { return };
         let index = usize::try_from(self.queue_index).ok();
-        let Some(cover_id) = index.and_then(|i| self.queue.get(i)).and_then(|e| e.song.cover_art.clone()) else {
+        let Some(cover_id) = index
+            .and_then(|i| self.queue.get(i))
+            .and_then(|e| e.song.cover_art.clone())
+        else {
             return;
         };
         if covers::path(&cover_id, 128).exists() {
@@ -970,7 +986,8 @@ impl qobject::Backend {
             if let Err(e) = client.set_starred(&id, starred) {
                 qt.queue(move |mut this| {
                     this.as_mut().apply_star(&id, !starred);
-                    this.as_mut().set_status(QString::from(&format!("Could not save the like: {e}")));
+                    this.as_mut()
+                        .set_status(QString::from(&format!("Could not save the like: {e}")));
                 })
                 .ok();
             }
@@ -1000,7 +1017,8 @@ impl qobject::Backend {
                 Ok(()) => this.reload_library(),
                 Err(e) => {
                     this.as_mut().apply_star(&id, !starred);
-                    this.as_mut().set_status(QString::from(&format!("Could not save the like: {e}")));
+                    this.as_mut()
+                        .set_status(QString::from(&format!("Could not save the like: {e}")));
                 }
             })
             .ok();
@@ -1012,7 +1030,8 @@ impl qobject::Backend {
         let qt = self.qt_thread();
         std::thread::spawn(move || {
             if let Ok((_, library, _)) = load_library() {
-                qt.queue(move |mut this| this.as_mut().set_library_json(QString::from(&library))).ok();
+                qt.queue(move |mut this| this.as_mut().set_library_json(QString::from(&library)))
+                    .ok();
             }
         });
     }
@@ -1170,9 +1189,11 @@ fn spawn_reporter(client: Arc<Client>) -> Sender<Report> {
             let result = match &report {
                 Report::NowPlaying { id, started_ms } => client.scrobble(id, *started_ms, false),
                 Report::Scrobble { id, started_ms } => client.scrobble(id, *started_ms, true),
-                Report::SaveQueue { ids, current, position_ms } => {
-                    client.save_play_queue(ids, current, *position_ms)
-                }
+                Report::SaveQueue {
+                    ids,
+                    current,
+                    position_ms,
+                } => client.save_play_queue(ids, current, *position_ms),
             };
             if let Err(e) = result {
                 eprintln!("prism: report failed: {e}");
@@ -1268,7 +1289,10 @@ fn load_library() -> Result<Library, String> {
 
     // The first page is the newest album on the server; tools/shot can pick
     // another one with ALBUM=n.
-    let pick = std::env::var("PRISM_ALBUM").ok().and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
+    let pick = std::env::var("PRISM_ALBUM")
+        .ok()
+        .and_then(|n| n.parse::<usize>().ok())
+        .unwrap_or(0);
     let newest = client.album_list("newest", (pick + 1).max(1) as u32)?;
     let first = newest.get(pick).or(newest.first()).map(|a| a.id.clone());
     Ok((client, serde_json::to_string(&list).unwrap_or_default(), first))
@@ -1279,8 +1303,15 @@ fn load_album(client: &Client, id: &str) -> Result<(String, palette::Palette, Sh
     // Colors from the small cover: decoding the 1000 px one for 48x48
     // samples took most of a second. The big one loads separately
     // (show_page_cover), so the page does not wait for it.
-    let pal = album.cover_art.as_deref().map(|c| cover_palette(client, c)).unwrap_or_default();
-    let cover = album.cover_art.as_deref().map(|c| covers::file_url(&covers::path(c, 128)));
+    let pal = album
+        .cover_art
+        .as_deref()
+        .map(|c| cover_palette(client, c))
+        .unwrap_or_default();
+    let cover = album
+        .cover_art
+        .as_deref()
+        .map(|c| covers::file_url(&covers::path(c, 128)));
     let multi_disc = album.song.iter().filter_map(|s| s.disc_number).max().unwrap_or(1) > 1;
     let tracks: Vec<_> = album
         .song
@@ -1310,7 +1341,15 @@ fn load_album(client: &Client, id: &str) -> Result<(String, palette::Palette, Sh
             cover: cover.clone(),
         })
         .collect();
-    Ok((json.to_string(), pal, Shown { id: album.id.clone(), cover_id: album.cover_art.clone(), entries }))
+    Ok((
+        json.to_string(),
+        pal,
+        Shown {
+            id: album.id.clone(),
+            cover_id: album.cover_art.clone(),
+            entries,
+        },
+    ))
 }
 
 /// The id the liked-songs page goes by, in `queue_source` and the page JSON.
@@ -1321,8 +1360,20 @@ fn load_liked(client: &Client) -> Result<(String, palette::Palette, Shown), Stri
     // ISO 8601 timestamps sort as strings; newest like first.
     songs.sort_by(|a, b| b.starred.cmp(&a.starred));
     // The page takes its colors from the most recently liked song.
-    let pal = songs.first().and_then(|s| s.cover_art.as_deref()).map(|id| cover_palette(client, id));
-    mixed_page(LIKED, "liked", "Liked Songs", "", songs, true, None, pal.unwrap_or_default())
+    let pal = songs
+        .first()
+        .and_then(|s| s.cover_art.as_deref())
+        .map(|id| cover_palette(client, id));
+    mixed_page(
+        LIKED,
+        "liked",
+        "Liked Songs",
+        "",
+        songs,
+        true,
+        None,
+        pal.unwrap_or_default(),
+    )
 }
 
 fn load_playlist(client: &Client, id: &str) -> Result<(String, palette::Palette, Shown), String> {
@@ -1330,13 +1381,28 @@ fn load_playlist(client: &Client, id: &str) -> Result<(String, palette::Palette,
     let playlist = client.playlist(id)?;
     let t1 = t0.elapsed();
     // Colors from the small cover; the big one loads separately.
-    let pal = playlist.cover_art.as_deref().map(|c| cover_palette(client, c)).unwrap_or_default();
+    let pal = playlist
+        .cover_art
+        .as_deref()
+        .map(|c| cover_palette(client, c))
+        .unwrap_or_default();
     let t2 = t0.elapsed();
-    let page = mixed_page(&playlist.id, "playlist", &playlist.name, &playlist.owner, playlist.entry, false, playlist.cover_art.clone(), pal);
+    let page = mixed_page(
+        &playlist.id,
+        "playlist",
+        &playlist.name,
+        &playlist.owner,
+        playlist.entry,
+        false,
+        playlist.cover_art.clone(),
+        pal,
+    );
     if std::env::var_os("PRISM_TIMING").is_some() {
         eprintln!(
             "prism: playlist {} ms getPlaylist, {} ms palette, {} ms total",
-            t1.as_millis(), (t2 - t1).as_millis(), t0.elapsed().as_millis()
+            t1.as_millis(),
+            (t2 - t1).as_millis(),
+            t0.elapsed().as_millis()
         );
     }
     page
@@ -1346,7 +1412,11 @@ fn load_artist(client: &Client, id: &str) -> Result<(String, palette::Palette, S
     let artist = client.artist(id)?;
     let top = client.top_songs(&artist.name, 10).unwrap_or_default();
     let bio = client.artist_bio(id);
-    let pal = artist.cover_art.as_deref().map(|c| cover_palette(client, c)).unwrap_or_default();
+    let pal = artist
+        .cover_art
+        .as_deref()
+        .map(|c| cover_palette(client, c))
+        .unwrap_or_default();
 
     // Newest first; albums before singles and EPs.
     let mut albums = artist.album.clone();
@@ -1361,7 +1431,16 @@ fn load_artist(client: &Client, id: &str) -> Result<(String, palette::Palette, S
     let full: Vec<_> = albums.iter().filter(is_album).map(release).collect();
     let short: Vec<_> = albums.iter().filter(|a| !is_album(a)).map(release).collect();
 
-    let (json, _, mut shown) = mixed_page(&artist.id, "artist", &artist.name, "", top, false, artist.cover_art.clone(), pal)?;
+    let (json, _, mut shown) = mixed_page(
+        &artist.id,
+        "artist",
+        &artist.name,
+        "",
+        top,
+        false,
+        artist.cover_art.clone(),
+        pal,
+    )?;
     let mut page: serde_json::Value = serde_json::from_str(&json).map_err(|e| e.to_string())?;
     page["albums"] = json!(full);
     page["singles"] = json!(short);
@@ -1385,7 +1464,11 @@ fn load_home(client: &Client) -> String {
     let lists = std::thread::scope(|s| {
         let get = |kind: &'static str| s.spawn(move || client.album_list(kind, 14).unwrap_or_default());
         let (recent, frequent, newest) = (get("recent"), get("frequent"), get("newest"));
-        (recent.join().unwrap_or_default(), frequent.join().unwrap_or_default(), newest.join().unwrap_or_default())
+        (
+            recent.join().unwrap_or_default(),
+            frequent.join().unwrap_or_default(),
+            newest.join().unwrap_or_default(),
+        )
     });
     let shelf = |albums: &[crate::subsonic::AlbumSummary]| -> Vec<serde_json::Value> {
         albums
@@ -1430,7 +1513,10 @@ fn search_page(query: &str, found: crate::subsonic::Found) -> (String, Vec<Queue
             song: song.clone(),
             album_id: song.album_id.clone().unwrap_or_default(),
             album_name: song.album.clone(),
-            cover: song.cover_art.as_deref().map(|c| covers::file_url(&covers::path(c, 128))),
+            cover: song
+                .cover_art
+                .as_deref()
+                .map(|c| covers::file_url(&covers::path(c, 128))),
         })
         .collect();
     let json = json!({ "query": query, "songs": songs, "artists": artists, "albums": albums });
@@ -1478,7 +1564,15 @@ fn mixed_page(
             cover: big_cover(song),
         })
         .collect();
-    Ok((json.to_string(), pal, Shown { id: id.to_string(), cover_id, entries }))
+    Ok((
+        json.to_string(),
+        pal,
+        Shown {
+            id: id.to_string(),
+            cover_id,
+            entries,
+        },
+    ))
 }
 
 /// Fisher-Yates with a xorshift generator seeded from the OS.

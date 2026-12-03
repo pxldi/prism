@@ -11,7 +11,11 @@ pub fn login() -> Result<(), String> {
     let url = prompt("Server URL", existing.as_ref().map(|c| c.url.as_str()))?;
     let username = prompt("Username", existing.as_ref().map(|c| c.username.as_str()))?;
     let password = rpassword::prompt_password("Password: ").map_err(|e| e.to_string())?;
-    let creds = Credentials { url: url.trim_end_matches('/').to_string(), username, password };
+    let creds = Credentials {
+        url: url.trim_end_matches('/').to_string(),
+        username,
+        password,
+    };
 
     print!("Checking login... ");
     io::stdout().flush().ok();
