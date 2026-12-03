@@ -44,6 +44,7 @@ Item {
         color: Qt.rgba(0, 0, 0, 0.45)
         opacity: root.opened ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+        HoverHandler { enabled: root.opened; blocking: true }
         MouseArea {
             anchors.fill: parent
             acceptedButtons: Qt.AllButtons
@@ -62,6 +63,7 @@ Item {
         coverColors: root.coverColors
         fill: Qt.rgba(0.06, 0.06, 0.09, 0.82)
         radius: 20
+        blocking: true
         width: 420
         height: column.implicitHeight + 48
         x: Math.round((root.width - width) / 2)

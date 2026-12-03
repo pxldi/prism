@@ -5,6 +5,8 @@ import dev.pxldi.prism
 // shuffled when shuffle is on). A click jumps there.
 GlassPanel {
     id: root
+    // Floats over the page: clicks and hover stay here.
+    blocking: true
 
     signal close
 

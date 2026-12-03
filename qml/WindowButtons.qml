@@ -4,6 +4,8 @@ import QtQuick
 // title bar buttons.
 GlassPanel {
     id: root
+    // Floats over the page: clicks and hover stay here.
+    blocking: true
 
     property bool maximized: false
     signal minimize
