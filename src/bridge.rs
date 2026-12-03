@@ -59,6 +59,7 @@ pub mod qobject {
         #[qproperty(bool, frame_log)]
         #[qproperty(bool, test_rows)]
         #[qproperty(bool, test_queue)]
+        #[qproperty(bool, test_switch)]
         #[qproperty(i32, window_width)]
         #[qproperty(i32, window_height)]
         // Playback
@@ -74,6 +75,8 @@ pub mod qobject {
         #[qproperty(QString, repeat)]
         /// The queue in play order, as JSON, for the queue panel.
         #[qproperty(QString, queue_json)]
+        /// Results of the last search, as JSON.
+        #[qproperty(QString, search_json)]
         #[qproperty(i32, queue_index)]
         /// Likes changed in this session, as a JSON object id -> bool. Rows
         /// prefer it over the `starred` flag they were loaded with.
@@ -112,6 +115,14 @@ pub mod qobject {
 
         #[qinvokable]
         fn open_artist(self: Pin<&mut Backend>, id: &QString);
+
+        /// Searches songs, albums and artists; an empty query clears.
+        #[qinvokable]
+        fn search(self: Pin<&mut Backend>, query: &QString);
+
+        /// Plays the song results from `index`.
+        #[qinvokable]
+        fn play_search(self: Pin<&mut Backend>, index: i32);
 
         #[qinvokable]
         fn toggle_pause(self: Pin<&mut Backend>);
@@ -183,6 +194,7 @@ pub struct BackendRust {
     frame_log: bool,
     test_rows: bool,
     test_queue: bool,
+    test_switch: bool,
     window_width: i32,
     window_height: i32,
     playing: bool,
@@ -194,6 +206,10 @@ pub struct BackendRust {
     shuffle: bool,
     repeat: QString,
     queue_json: QString,
+    search_json: QString,
+    /// The query results are wanted for; older answers are dropped.
+    search_query: String,
+    search_songs: Vec<QueueEntry>,
     /// The queue in its page's order; `queue` is the play order.
     natural: Vec<QueueEntry>,
     /// For each place in `queue`, its index in `natural`.
@@ -273,6 +289,7 @@ impl Default for BackendRust {
             frame_log: std::env::var_os("PRISM_FRAMELOG").is_some(),
             test_rows: std::env::var_os("PRISM_TEST_ROWS").is_some(),
             test_queue: std::env::var_os("PRISM_TEST_QUEUE").is_some(),
+            test_switch: std::env::var_os("PRISM_TEST_SWITCH").is_some(),
             window_width: 1440,
             window_height: 900,
             playing: false,
@@ -284,6 +301,9 @@ impl Default for BackendRust {
             shuffle: false,
             repeat: QString::from("off"),
             queue_json: QString::from("[]"),
+            search_json: QString::from("null"),
+            search_query: String::new(),
+            search_songs: Vec::new(),
             natural: Vec::new(),
             order: Vec::new(),
             reorder_target: None,
@@ -470,11 +490,49 @@ impl qobject::Backend {
         qobject::set_window_shadow(radius, enable);
     }
 
-    fn play_album(mut self: Pin<&mut Self>, index: i32) {
-        let Some(client) = self.client.clone() else { return };
+    fn play_album(self: Pin<&mut Self>, index: i32) {
         let Some(shown) = self.shown.as_ref() else { return };
-        let queue = shown.entries.clone();
-        let source = shown.id.clone();
+        let (queue, source) = (shown.entries.clone(), shown.id.clone());
+        self.play_entries(queue, index, source);
+    }
+
+    fn play_search(self: Pin<&mut Self>, index: i32) {
+        let queue = self.search_songs.clone();
+        self.play_entries(queue, index, "search".to_string());
+    }
+
+    fn search(mut self: Pin<&mut Self>, query: &QString) {
+        let query = query.to_string().trim().to_string();
+        self.as_mut().rust_mut().search_query = query.clone();
+        if query.is_empty() {
+            self.as_mut().rust_mut().search_songs.clear();
+            self.as_mut().set_search_json(QString::from("null"));
+            return;
+        }
+        let Some(client) = self.client.clone() else { return };
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let result = client.search(&query);
+            qt.queue(move |mut this| {
+                // Typing on started newer searches; only the last one counts.
+                if this.search_query != query {
+                    return;
+                }
+                match result {
+                    Ok(found) => {
+                        let (json, songs) = search_page(&query, found);
+                        this.as_mut().rust_mut().search_songs = songs;
+                        this.as_mut().set_search_json(QString::from(&json));
+                    }
+                    Err(e) => this.as_mut().set_status(QString::from(&e)),
+                }
+            })
+            .ok();
+        });
+    }
+
+    fn play_entries(mut self: Pin<&mut Self>, queue: Vec<QueueEntry>, index: i32, source: String) {
+        let Some(client) = self.client.clone() else { return };
         if queue.is_empty() {
             return;
         }
@@ -1203,6 +1261,47 @@ fn cover_palette(client: &Client, cover_id: &str) -> palette::Palette {
         .and_then(|p| std::fs::read(p).ok())
         .map(|b| palette::from_image(&b))
         .unwrap_or_default()
+}
+
+fn search_page(query: &str, found: crate::subsonic::Found) -> (String, Vec<QueueEntry>) {
+    let songs: Vec<_> = found
+        .songs
+        .iter()
+        .map(|s| {
+            json!({
+                "id": s.id, "title": s.title, "artist": s.artist, "artistId": s.artist_id,
+                "album": s.album, "albumId": s.album_id, "coverId": s.cover_art,
+                "duration": s.duration, "starred": s.starred.is_some(),
+            })
+        })
+        .collect();
+    let artists: Vec<_> = found
+        .artists
+        .iter()
+        .map(|a| json!({ "id": a.id, "name": a.name, "coverId": a.cover_art, "type": "Artist" }))
+        .collect();
+    let albums: Vec<_> = found
+        .albums
+        .iter()
+        .map(|a| {
+            json!({
+                "id": a.id, "name": a.name, "coverId": a.cover_art, "year": a.year,
+                "artist": a.artist, "type": album_label(&a.release_types),
+            })
+        })
+        .collect();
+    let entries = found
+        .songs
+        .iter()
+        .map(|song| QueueEntry {
+            song: song.clone(),
+            album_id: song.album_id.clone().unwrap_or_default(),
+            album_name: song.album.clone(),
+            cover: song.cover_art.as_deref().map(|c| covers::file_url(&covers::path(c, 128))),
+        })
+        .collect();
+    let json = json!({ "query": query, "songs": songs, "artists": artists, "albums": albums });
+    (json.to_string(), entries)
 }
 
 /// A page of songs from different albums (liked songs, a playlist). Covers

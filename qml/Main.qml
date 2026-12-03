@@ -141,6 +141,7 @@ Window {
             target: Backend
             function onAlbumJsonChanged() {
                 page.opacity = 0;
+                topBar.resetForNewPage();
                 page.scrollTo(0);
                 enter.restart();
             }
@@ -536,6 +537,28 @@ Window {
             case 8: if (Backend.shotPath === "") Qt.quit(); break;
             }
         }
+    }
+
+    // PRISM_TEST_SWITCH: dock the top bar by scrolling, open another page,
+    // log the bar's dock value per frame. It must drop at once.
+    Timer {
+        id: switchTest
+        property int step: 0
+        interval: 900
+        repeat: true
+        running: Backend.testSwitch && !Backend.busy && page.opacity === 1
+        onTriggered: {
+            switch (step++) {
+            case 0: page.scrollTo(700); break;
+            case 1: console.log("switchtest docked", topBar.dock.toFixed(2)); switchLog.restart(); Backend.openLiked(); break;
+            case 3: Qt.quit(); break;
+            }
+        }
+    }
+    Timer { id: switchLog; interval: 500 }
+    FrameAnimation {
+        running: switchLog.running
+        onTriggered: console.log("switchtest dock", topBar.dock.toFixed(3), "visible", topBar.visible)
     }
 
     // PRISM_TEST_ROWS: time creating 100 track rows (album and liked kind),
