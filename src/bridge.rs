@@ -64,6 +64,7 @@ pub mod qobject {
         #[qproperty(bool, test_switch)]
         #[qproperty(bool, test_menu)]
         #[qproperty(bool, test_playlist)]
+        #[qproperty(bool, test_sync)]
         /// tools/shot: open the right-click menu before the shot.
         #[qproperty(QString, shot_menu)]
         /// tools/shot: start with the queue panel open.
@@ -130,6 +131,11 @@ pub mod qobject {
 
         #[qinvokable]
         fn refresh(self: Pin<&mut Backend>);
+
+        /// Reloads the sidebar library, without changing the page on
+        /// screen; changes made in other clients show up.
+        #[qinvokable]
+        fn reload_library(self: Pin<&mut Backend>);
 
         /// Checks the login against the server and, if it works, stores it
         /// in the keyring and loads the library.
@@ -324,6 +330,7 @@ pub struct BackendRust {
     test_switch: bool,
     test_menu: bool,
     test_playlist: bool,
+    test_sync: bool,
     shot_menu: QString,
     shot_queue: bool,
     shot_play: bool,
@@ -443,6 +450,7 @@ impl Default for BackendRust {
             test_switch: std::env::var_os("PRISM_TEST_SWITCH").is_some(),
             test_menu: std::env::var_os("PRISM_TEST_MENU").is_some(),
             test_playlist: std::env::var_os("PRISM_TEST_PLAYLIST").is_some(),
+            test_sync: std::env::var_os("PRISM_TEST_SYNC").is_some(),
             shot_menu: QString::from(&std::env::var("PRISM_MENU").unwrap_or_default()),
             shot_queue: std::env::var_os("PRISM_QUEUE").is_some_and(|s| !s.is_empty()),
             shot_play: std::env::var_os("PRISM_PLAY").is_some_and(|s| !s.is_empty()),
@@ -564,7 +572,7 @@ impl qobject::Backend {
         std::thread::spawn(move || {
             let result = load_library();
             qt.queue(move |mut this| match result {
-                Ok((client, library, first)) => {
+                Ok((client, library, first, _)) => {
                     let reports = spawn_reporter(client.clone());
                     this.as_mut().rust_mut().reports = Some(reports);
                     this.as_mut().set_username(QString::from(client.username()));
@@ -1022,7 +1030,7 @@ impl qobject::Backend {
         let source = if size > 128 { 300 } else { 128 };
         let path = covers::thumb_path(&id, source, size, radius);
         if path.exists() {
-            return QString::from(&covers::file_url(&path));
+            return QString::from(&covers::versioned_url(&path));
         }
         let key = format!("{id}|{size}|{radius}");
         let Some(client) = self.client.clone() else {
@@ -1678,13 +1686,22 @@ impl qobject::Backend {
         self.as_mut().set_notice_count(count);
     }
 
-    /// Reloads the sidebar library, without changing the page on screen.
     fn reload_library(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
         std::thread::spawn(move || {
-            if let Ok((_, library, _)) = load_library() {
-                qt.queue(move |mut this| this.as_mut().set_library_json(QString::from(&library)))
-                    .ok();
+            if let Ok((_, library, _, dropped)) = load_library() {
+                // The setter skips an unchanged library, so the sidebar
+                // keeps its scroll position.
+                qt.queue(move |mut this| {
+                    this.as_mut().set_library_json(QString::from(&library));
+                    // Redrawn playlist covers: every cover binding asks again
+                    // and fetches the dropped ones.
+                    if dropped {
+                        let v = this.covers_version + 1;
+                        this.as_mut().set_covers_version(v);
+                    }
+                })
+                .ok();
             }
         });
     }
@@ -1860,7 +1877,9 @@ fn spawn_reporter(client: Arc<Client>) -> Sender<Report> {
     tx
 }
 
-type Library = (Arc<Client>, String, Option<String>);
+/// The client, the library as JSON, the album to start on, and whether
+/// covers of changed playlists were dropped from the cache.
+type Library = (Arc<Client>, String, Option<String>, bool);
 
 /// One entry of the sidebar library.
 struct LibraryItem {
@@ -1896,7 +1915,11 @@ fn load_library() -> Result<Library, String> {
     let starred = client.starred()?;
 
     let mut items: Vec<LibraryItem> = Vec::new();
+    let mut dropped = false;
     for p in playlists {
+        if let (Some(cover), Some(changed)) = (&p.cover_art, &p.changed) {
+            dropped |= covers::forget_if_changed(cover, changed);
+        }
         items.push(LibraryItem {
             kind: "playlist",
             date: p.changed.clone().or(p.created.clone()).unwrap_or_default(),
@@ -1952,7 +1975,7 @@ fn load_library() -> Result<Library, String> {
         .unwrap_or(0);
     let newest = client.album_list("newest", (pick + 1).max(1) as u32)?;
     let first = newest.get(pick).or(newest.first()).map(|a| a.id.clone());
-    Ok((client, serde_json::to_string(&list).unwrap_or_default(), first))
+    Ok((client, serde_json::to_string(&list).unwrap_or_default(), first, dropped))
 }
 
 fn load_album(client: &Client, id: &str) -> Result<(String, palette::Palette, Shown), String> {
