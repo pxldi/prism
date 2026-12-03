@@ -16,6 +16,7 @@
 #                    playlist; rename and confirm with START=playlist)
 #   QUEUE=1          start with the queue panel open
 #   PLAY=1           play (the page's album, else the restored queue), silent
+#   PILL=classic     the player's glass before liquid glass
 #   BLUR=1           translucent window (the shot cannot show KWin's blur)
 #   ACCOUNT=demo     log in with the login stored by PRISM_ACCOUNT=demo prism login
 #   START=liked      open the liked songs instead (or START=playlist, artist, home)
@@ -94,6 +95,7 @@ PRISM_MENU="${MENU:-}" \
 PRISM_QUEUE="${QUEUE:-}" \
 PRISM_PLAY="${PLAY:-}" \
 PRISM_ACCOUNT="${ACCOUNT:-}" \
+PRISM_PILL="${PILL:-liquid}" \
 PRISM_OPAQUE="$opaque" \
 PRISM_LOOK="${LOOK:-floating}" \
 PRISM_EDGE="${EDGE:-aurora}" \
