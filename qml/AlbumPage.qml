@@ -378,7 +378,9 @@ ListView {
             wide: root.mixed
             // In your own playlist a song's menu can remove it from there.
             menuExtra: root.canRename ? { playlistId: root.album.id, index: slot.index } : ({})
-            current: root.queued && slot.modelData.id === root.nowId
+            // The playing song is marked wherever it shows, like Spotify,
+            // not only on the page its queue came from.
+            current: slot.modelData.id === root.nowId
             playing: current && Backend.playing
             onPlay: current ? Backend.togglePause() : Backend.playAlbum(slot.index)
         }
