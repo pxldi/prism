@@ -41,7 +41,8 @@ fn main() {
         "dither.frag",
         "mesh.frag",
         "glass.frag",
-        "round.frag", "liquid.frag",
+        "round.frag",
+        "liquid.frag",
     ]);
 
     // KWindowSystem ships no pkg-config file, only CMake config, so its
