@@ -71,9 +71,11 @@ Window {
     readonly property bool maximized: visibility === Window.Maximized || visibility === Window.FullScreen
     // Concentric corners: panels at the window's corners get the window's
     // radius minus the margin between them.
-    readonly property int windowRadius: maximized ? 0 : 26
+    // Tight corners like other current desktop apps (Claude desktop uses
+    // about 12 px); the shadow and the blur region follow this value.
+    readonly property int windowRadius: maximized ? 0 : 12
     readonly property int margin: floating ? 10 : Theme.gap
-    readonly property real panelRadius: floating ? 26 - 10 : Theme.radius
+    readonly property real panelRadius: floating ? 12 : Theme.radius
     readonly property int playerHeight: floating ? 68 : 92
     readonly property int playerBottom: floating ? 16 : Theme.gap
     // What the main area shows: "home", "page" (album, playlist, liked,
@@ -181,9 +183,9 @@ Window {
     Component.onCompleted: {
         if (translucent)
             Backend.enableWindowBlur(true, windowRadius);
-        Backend.windowShadow(26, !maximized);
+        Backend.windowShadow(windowRadius, !maximized);
     }
-    onMaximizedChanged: Backend.windowShadow(26, !maximized)
+    onMaximizedChanged: Backend.windowShadow(windowRadius, !maximized)
     onWindowRadiusChanged: if (translucent) Backend.enableWindowBlur(true, windowRadius)
 
     // Everything inside the rounded window shape.
