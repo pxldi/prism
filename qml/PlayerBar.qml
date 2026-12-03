@@ -13,6 +13,8 @@ GlassPanel {
     property bool queueOpen: false
     property bool lyricsOpen: false
     signal toggleLyrics
+    // A click on the cover opens the now-playing view.
+    signal toggleNowPlaying
     // A narrow pill (queue panel open, small window) drops the volume
     // slider first, then the times, so nothing spills out of the capsule.
     readonly property bool narrow: width < 820
@@ -70,6 +72,8 @@ GlassPanel {
                 height: root.thumbSize
                 radius: Math.max(6, root.radius - root.inset)
                 source: root.track?.cover ?? ""
+                HoverHandler { enabled: !!root.track; cursorShape: Qt.PointingHandCursor }
+                TapHandler { enabled: !!root.track; onTapped: root.toggleNowPlaying() }
             }
 
             Column {
@@ -257,6 +261,8 @@ GlassPanel {
             Layout.preferredHeight: root.thumbSize
             radius: root.thumbSize / 2
             source: root.track?.cover ?? ""
+            HoverHandler { enabled: !!root.track; cursorShape: Qt.PointingHandCursor }
+            TapHandler { enabled: !!root.track; onTapped: root.toggleNowPlaying() }
         }
 
         // Title and artist in a block of fixed width, so the heart keeps
