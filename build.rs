@@ -9,6 +9,7 @@ fn main() {
         "qml/PlayerBar.qml",
         "qml/TrackRow.qml",
         "qml/Backdrop.qml",
+        "qml/MeshGradient.qml",
         "qml/IconButton.qml",
     ];
 

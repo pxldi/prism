@@ -14,6 +14,11 @@ Item {
     property real saturation: 0.15
     property real brightness: 0.0
     default property alias content: contentItem.data
+    // Optional color layer drawn over the blurred backdrop, for the style
+    // where only the panels carry the cover's colors. Same coordinates as
+    // `backdrop`.
+    property Item tintSource: null
+    property real tintOpacity: 0.9
 
     // Updated by hand: a binding over mapToItem() does not track the
     // geometry it depends on and kept sampling the wrong spot.
@@ -74,6 +79,25 @@ Item {
         blurMax: root.blurMax
         saturation: root.saturation
         brightness: root.brightness
+        maskEnabled: true
+        maskSource: mask
+    }
+
+    ShaderEffectSource {
+        id: tintSample
+        sourceItem: root.tintSource
+        sourceRect: root.sampleRect
+        width: root.width
+        height: root.height
+        live: true
+        visible: false
+    }
+
+    MultiEffect {
+        anchors.fill: parent
+        source: tintSample
+        visible: root.tintSource !== null
+        opacity: root.tintOpacity
         maskEnabled: true
         maskSource: mask
     }

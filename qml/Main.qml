@@ -19,6 +19,7 @@ Window {
     readonly property var album: JSON.parse(Backend.albumJson)
     readonly property int sidebarWidth: Math.max(280, Math.min(360, width * 0.24))
     readonly property int playerHeight: 92
+    readonly property Item panelTint: backdropStyle === "panels" ? panelMesh : null
     // Ctrl+B cycles through the backdrop styles while the look is undecided.
     property string backdropStyle: Backend.backdropStyle
 
@@ -98,10 +99,22 @@ Window {
         }
     }
 
+    // The mesh the panels sample in the "panels" style. Hidden: only the
+    // panels show it.
+    MeshGradient {
+        id: panelMesh
+        width: window.width
+        height: window.height
+        visible: false
+        colors: JSON.parse(Backend.colorsJson)
+        fallback: Backend.tint
+        active: window.backdropStyle === "panels" && window.active
+    }
+
     Shortcut {
         sequence: "Ctrl+B"
         onActivated: {
-            const styles = ["mesh", "header", "black", "full"];
+            const styles = ["mesh", "panels", "header", "black", "full"];
             window.backdropStyle = styles[(styles.indexOf(window.backdropStyle) + 1) % styles.length];
         }
     }
@@ -112,6 +125,7 @@ Window {
         width: window.sidebarWidth
         height: window.height - window.playerHeight - Theme.gap * 3
         backdrop: scene
+        tintSource: window.panelTint
         albums: window.albums
         currentId: window.album?.id ?? ""
         accent: Backend.accent
@@ -122,6 +136,7 @@ Window {
     GlassPanel {
         id: topBar
         backdrop: scene
+        tintSource: window.panelTint
         x: page.x
         y: Theme.gap
         width: page.width
@@ -158,6 +173,7 @@ Window {
 
     PlayerBar {
         backdrop: scene
+        tintSource: window.panelTint
         x: Theme.gap
         y: window.height - height - Theme.gap
         width: window.width - Theme.gap * 2

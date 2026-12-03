@@ -6,6 +6,7 @@ Item {
     id: root
 
     required property Item backdrop
+    property Item tintSource: null
     property var albums: []
     property string currentId
     property color accent
@@ -14,6 +15,7 @@ Item {
     GlassPanel {
         id: nav
         backdrop: root.backdrop
+        tintSource: root.tintSource
         width: parent.width
         height: 112
 
@@ -39,6 +41,7 @@ Item {
 
     GlassPanel {
         backdrop: root.backdrop
+        tintSource: root.tintSource
         anchors.top: nav.bottom
         anchors.topMargin: Theme.gap
         anchors.bottom: parent.bottom

@@ -7,7 +7,7 @@
 # Environment:
 #   SIZE=1440x900    window size
 #   SCROLL=0         scroll the page down this many pixels before the shot
-#   STYLE=mesh       backdrop style: mesh, header, black or full
+#   STYLE=mesh       backdrop style: mesh, panels, header, black or full
 #   ALBUM=0          open the n-th newest album
 #   DELAY=1500       ms to wait after loading finished (lets animations settle)
 #   BACKDROP=#1a1b22 color under the transparent window parts; "none" keeps alpha
