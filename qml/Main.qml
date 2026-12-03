@@ -136,7 +136,7 @@ Window {
     function forward() { go(1); }
 
     // The queue panel on the right; the page makes room for it.
-    property bool queueOpen: false
+    property bool queueOpen: Backend.shotQueue
     readonly property int queueWidth: 340
     property real queueShown: queueOpen ? 1 : 0
     Behavior on queueShown { NumberAnimation { duration: Theme.medium; easing.type: Easing.OutCubic } }
@@ -963,7 +963,19 @@ Window {
         id: shotTimer
         interval: Backend.shotDelay
         running: Backend.shotPath !== "" && !Backend.busy
+        property bool started: false
         onTriggered: {
+            // PLAY: start playback, seek into the song so the bar shows
+            // progress, and come back once it plays.
+            if (Backend.shotPlay && !started) {
+                started = true;
+                if (window.view === "page")
+                    Backend.playAlbum(2);
+                else
+                    Backend.togglePause();
+                shotSeek.start();
+                return;
+            }
             // FROM: scroll there first and let things settle, then jump to
             // SCROLL, to catch a transition in the other direction.
             if (Backend.shotScrollFrom >= 0) {
@@ -997,6 +1009,14 @@ Window {
             else if (Backend.shotScroll > 0)
                 page.scrollTo(Backend.shotScroll);
             shotGrab.start();
+        }
+    }
+    Timer {
+        id: shotSeek
+        interval: 1500
+        onTriggered: {
+            Backend.seek(0.4);
+            shotTimer.restart();
         }
     }
     Timer {

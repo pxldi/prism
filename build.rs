@@ -45,6 +45,12 @@ fn main() {
     // KWindowSystem ships no pkg-config file, only CMake config, so its
     // include path and library are named here directly.
     println!("cargo::rustc-link-lib=KF6WindowSystem");
+    // The app icon, for the window: KWin shows it in the task bar.
+    let icon = "data/icons/dev.pxldi.prism.svg";
+    println!("cargo:rerun-if-changed={icon}");
+    let mut resources = shaders;
+    resources
+        .push(QResourceFile::new(format!("{}/{icon}", env!("CARGO_MANIFEST_DIR"))).alias("icons/dev.pxldi.prism.svg"));
     let builder = CxxQtBuilder::new_qml_module(
         QmlModule::new("dev.pxldi.prism")
             .qml_files(qml)
@@ -57,7 +63,7 @@ fn main() {
     .qt_module("Quick")
     .include_dir("cpp")
     .cpp_file("cpp/window_effects.cpp")
-    .qrc_resources(QResources::new().resource(QResource::new().files(shaders)));
+    .qrc_resources(QResources::new().resource(QResource::new().files(resources)));
     // SAFETY: only adds an include path to the C++ compiler.
     let builder = unsafe {
         builder.cc_builder(|cc| {
