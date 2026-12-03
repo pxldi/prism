@@ -190,7 +190,15 @@ ListView {
                 hoverScale: 1.07
                 Behavior on background { ColorAnimation { duration: Theme.slow } }
             }
-            IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.shuffle; iconSize: 26; width: 44; height: 44; hoverBackground: "transparent" }
+            IconButton {
+                anchors.verticalCenter: parent.verticalCenter
+                icon: Icons.shuffle; iconSize: 26; width: 44; height: 44
+                hoverBackground: "transparent"
+                active: Backend.shuffle
+                activeColor: root.accent
+                showDot: true
+                onClicked: Backend.toggleShuffle()
+            }
             IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.heartOutline; iconSize: 26; width: 44; height: 44; hoverBackground: "transparent"; visible: !root.mixed }
             IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.more; iconSize: 26; width: 44; height: 44; hoverBackground: "transparent" }
         }

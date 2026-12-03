@@ -9,6 +9,13 @@ GlassPanel {
     id: root
 
     property var album: null
+    // The queue panel's state lives in Main; the bar only toggles it.
+    property bool queueOpen: false
+    // A narrow pill (queue panel open, small window) drops the volume
+    // slider first, then the times, so nothing spills out of the capsule.
+    readonly property bool narrow: width < 820
+    readonly property bool tight: width < 700
+    signal toggleQueue
     // The playing track, or null before anything was played.
     readonly property var track: JSON.parse(Backend.nowJson)
     readonly property bool playing: Backend.playing
@@ -93,6 +100,10 @@ GlassPanel {
                 IconButton {
                     anchors.verticalCenter: parent.verticalCenter
                     icon: Icons.shuffle
+                    active: Backend.shuffle
+                    activeColor: root.accent
+                    showDot: true
+                    onClicked: Backend.toggleShuffle()
                     iconSize: 19
                 }
                 IconButton {
@@ -121,7 +132,11 @@ GlassPanel {
                 }
                 IconButton {
                     anchors.verticalCenter: parent.verticalCenter
-                    icon: Icons.repeat
+                    icon: Backend.repeat === "one" ? Icons.repeatOne : Icons.repeat
+                    active: Backend.repeat !== "off"
+                    activeColor: root.accent
+                    showDot: true
+                    onClicked: Backend.cycleRepeat()
                     iconSize: 19
                 }
             }
@@ -178,6 +193,10 @@ GlassPanel {
             IconButton {
                 anchors.verticalCenter: parent.verticalCenter
                 icon: Icons.queue
+                active: root.queueOpen
+                activeColor: root.accent
+                showDot: true
+                onClicked: root.toggleQueue()
                 iconSize: 19
             }
             IconButton {
@@ -216,8 +235,8 @@ GlassPanel {
         // its place at the block's right edge whatever the title's length.
         Item {
             Layout.leftMargin: 12
-            Layout.preferredWidth: 232
-            Layout.minimumWidth: 160
+            Layout.preferredWidth: root.narrow ? 170 : 232
+            Layout.minimumWidth: 140
             Layout.fillHeight: true
 
             Column {
@@ -291,6 +310,7 @@ GlassPanel {
             Layout.rightMargin: 18
             spacing: 10
             Text {
+                visible: !root.tight
                 text: Icons.duration(root.length * root.progress)
                 color: Theme.textDim
                 font.family: Theme.font
@@ -313,6 +333,7 @@ GlassPanel {
                 }
             }
             Text {
+                visible: !root.tight
                 text: Icons.duration(root.length)
                 color: Theme.textDim
                 font.family: Theme.font
@@ -329,16 +350,28 @@ GlassPanel {
             IconButton {
                 anchors.verticalCenter: parent.verticalCenter
                 icon: Icons.shuffle
+                active: Backend.shuffle
+                activeColor: root.accent
+                showDot: true
+                onClicked: Backend.toggleShuffle()
                 iconSize: 18
             }
             IconButton {
                 anchors.verticalCenter: parent.verticalCenter
-                icon: Icons.repeat
+                icon: Backend.repeat === "one" ? Icons.repeatOne : Icons.repeat
+                active: Backend.repeat !== "off"
+                activeColor: root.accent
+                showDot: true
+                onClicked: Backend.cycleRepeat()
                 iconSize: 18
             }
             IconButton {
                 anchors.verticalCenter: parent.verticalCenter
                 icon: Icons.queue
+                active: root.queueOpen
+                activeColor: root.accent
+                showDot: true
+                onClicked: root.toggleQueue()
                 iconSize: 18
             }
             IconButton {
@@ -349,6 +382,7 @@ GlassPanel {
             Slider {
                 anchors.verticalCenter: parent.verticalCenter
                 width: 72
+                visible: !root.compact || !root.narrow
                 value: root.volume
                 accent: root.accent
                 onMoved: v => Backend.setOutputVolume(v)

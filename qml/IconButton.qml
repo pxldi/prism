@@ -11,7 +11,11 @@ Item {
     property color hoverColor: Theme.text
     property color background: "transparent"
     property color hoverBackground: Theme.hover
+    // On/off buttons (shuffle, repeat, queue): colored and marked with a
+    // dot while on.
     property bool active: false
+    property color activeColor: Theme.text
+    property bool showDot: false
     property real hoverScale: 1.06
     signal clicked
 
@@ -37,11 +41,22 @@ Item {
             preferredRendererType: Shape.CurveRenderer
             ShapePath {
                 strokeWidth: -1
-                fillColor: root.active ? Theme.text : (root.hovered ? root.hoverColor : root.color)
+                fillColor: root.active ? root.activeColor : (root.hovered ? root.hoverColor : root.color)
                 Behavior on fillColor { ColorAnimation { duration: Theme.fast } }
                 PathSvg { path: root.icon }
             }
         }
+    }
+
+    Rectangle {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.bottom
+        anchors.topMargin: -3
+        width: 4; height: 4; radius: 2
+        color: root.activeColor
+        visible: root.showDot
+        opacity: root.active ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: Theme.fast } }
     }
 
     MouseArea {

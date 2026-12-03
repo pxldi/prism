@@ -45,6 +45,11 @@ Window {
     readonly property real panelRadius: floating ? 26 - 10 : Theme.radius
     readonly property int playerHeight: floating ? 68 : 92
     readonly property int playerBottom: floating ? 16 : Theme.gap
+    // The queue panel on the right; the page makes room for it.
+    property bool queueOpen: false
+    readonly property int queueWidth: 340
+    property real queueShown: queueOpen ? 1 : 0
+    Behavior on queueShown { NumberAnimation { duration: Theme.medium; easing.type: Easing.OutCubic } }
 
     Component.onCompleted: {
         if (translucent)
@@ -93,6 +98,7 @@ Window {
                 id: page
                 x: window.sidebarWidth + window.margin * 2
                 width: parent.width - x - (window.floating ? 0 : Theme.gap)
+                       - (window.queueWidth + window.margin) * window.queueShown
                 height: parent.height
                 album: window.album
                 accent: Backend.accent
@@ -206,7 +212,7 @@ Window {
             title: window.album?.name ?? ""
             buttonCenterX: page.x + 32 + page.playSize / 2
             dockCenterY: window.margin + barHeight / 2
-            rightEdge: windowButtons.x - 12
+            rightEdge: Math.min(windowButtons.x - 12, page.x + page.width - 24)
         }
 
         WindowButtons {
@@ -239,6 +245,25 @@ Window {
             radius: window.floating ? height / 2 : Theme.radius
             album: window.album
             accent: Backend.accent
+            queueOpen: window.queueOpen
+            onToggleQueue: window.queueOpen = !window.queueOpen
+        }
+
+        QueuePanel {
+            backdrop: scene
+            blurSource: sharedBlur
+            tintSource: window.panelTint
+            edge: window.edge
+            accent: Backend.accent
+            coverColors: window.coverColors
+            radius: window.panelRadius
+            width: window.queueWidth
+            // Slides in from the right edge.
+            x: window.width - (width + window.margin) * window.queueShown
+            y: windowButtons.y + windowButtons.height + 10
+            height: window.height - y - window.margin
+            visible: window.queueShown > 0.001
+            onClose: window.queueOpen = false
         }
 
         ScrollBar {
@@ -482,6 +507,33 @@ Window {
         onTriggered: console.log("frame", (elapsedTime * 1000).toFixed(1), (frameTime * 1000).toFixed(2),
             page.scrollY.toFixed(1), topBar.past ? 1 : 0, topBar.dock.toFixed(3),
             (window.screen?.refreshRate ?? 0).toFixed(1))
+    }
+
+    // PRISM_TEST_QUEUE: play from track 3, shuffle on and off, cycle repeat,
+    // open the queue panel; logs queue order and the playing song.
+    Timer {
+        id: queueTest
+        property int step: 0
+        interval: 1200
+        repeat: true
+        running: Backend.testQueue && !Backend.busy && page.opacity === 1
+        onTriggered: {
+            const titles = () => JSON.parse(Backend.queueJson).map(e => e.title).slice(0, 6).join(" | ");
+            const s = what => console.log("queuetest", what, "index", Backend.queueIndex,
+                "now", JSON.parse(Backend.nowJson)?.title, "shuffle", Backend.shuffle,
+                "repeat", Backend.repeat, "::", titles());
+            switch (step++) {
+            case 0: Backend.playAlbum(2); break;
+            case 1: s("playing"); Backend.toggleShuffle(); break;
+            case 2: s("shuffle on"); console.log("queuetest expect next", JSON.parse(Backend.queueJson)[1].title); Backend.next(); break;
+            case 3: s("after next"); Backend.toggleShuffle(); break;
+            case 4: s("shuffle off"); Backend.cycleRepeat(); break;
+            case 5: s("repeat 1"); Backend.cycleRepeat(); break;
+            case 6: s("repeat 2"); Backend.cycleRepeat(); Backend.toggleShuffle(); window.queueOpen = true; break;
+            case 7: s("repeat 3, shuffle on, panel open"); break;
+            case 8: if (Backend.shotPath === "") Qt.quit(); break;
+            }
+        }
     }
 
     // PRISM_TEST_ROWS: time creating 100 track rows (album and liked kind),

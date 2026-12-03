@@ -58,6 +58,7 @@ pub mod qobject {
         #[qproperty(bool, test_play)]
         #[qproperty(bool, frame_log)]
         #[qproperty(bool, test_rows)]
+        #[qproperty(bool, test_queue)]
         #[qproperty(i32, window_width)]
         #[qproperty(i32, window_height)]
         // Playback
@@ -68,6 +69,11 @@ pub mod qobject {
         #[qproperty(QString, now_json)]
         /// Id of the page the queue came from: an album id or "liked".
         #[qproperty(QString, queue_source)]
+        #[qproperty(bool, shuffle)]
+        /// "off", "all" or "one".
+        #[qproperty(QString, repeat)]
+        /// The queue in play order, as JSON, for the queue panel.
+        #[qproperty(QString, queue_json)]
         #[qproperty(i32, queue_index)]
         /// Likes changed in this session, as a JSON object id -> bool. Rows
         /// prefer it over the `starred` flag they were loaded with.
@@ -106,6 +112,17 @@ pub mod qobject {
 
         #[qinvokable]
         fn toggle_pause(self: Pin<&mut Backend>);
+
+        #[qinvokable]
+        fn toggle_shuffle(self: Pin<&mut Backend>);
+
+        /// off -> all -> one -> off
+        #[qinvokable]
+        fn cycle_repeat(self: Pin<&mut Backend>);
+
+        /// Jumps to a song in the queue.
+        #[qinvokable]
+        fn play_queue_index(self: Pin<&mut Backend>, index: i32);
 
         #[qinvokable]
         fn next(self: Pin<&mut Backend>);
@@ -157,6 +174,7 @@ pub struct BackendRust {
     test_play: bool,
     frame_log: bool,
     test_rows: bool,
+    test_queue: bool,
     window_width: i32,
     window_height: i32,
     playing: bool,
@@ -165,6 +183,16 @@ pub struct BackendRust {
     volume: f64,
     now_json: QString,
     queue_source: QString,
+    shuffle: bool,
+    repeat: QString,
+    queue_json: QString,
+    /// The queue in its page's order; `queue` is the play order.
+    natural: Vec<QueueEntry>,
+    /// For each place in `queue`, its index in `natural`.
+    order: Vec<usize>,
+    /// While mpv's playlist is rebuilt for shuffle, it reports passing
+    /// indices that do not match the new queue yet; only this one counts.
+    reorder_target: Option<i64>,
     queue_index: i32,
     star_changes: QString,
     covers_version: i32,
@@ -230,6 +258,7 @@ impl Default for BackendRust {
             test_play: std::env::var_os("PRISM_TEST_PLAY").is_some(),
             frame_log: std::env::var_os("PRISM_FRAMELOG").is_some(),
             test_rows: std::env::var_os("PRISM_TEST_ROWS").is_some(),
+            test_queue: std::env::var_os("PRISM_TEST_QUEUE").is_some(),
             window_width: 1440,
             window_height: 900,
             playing: false,
@@ -238,6 +267,12 @@ impl Default for BackendRust {
             volume: 0.7,
             now_json: QString::from("null"),
             queue_source: QString::default(),
+            shuffle: false,
+            repeat: QString::from("off"),
+            queue_json: QString::from("[]"),
+            natural: Vec::new(),
+            order: Vec::new(),
+            reorder_target: None,
             queue_index: -1,
             star_changes: QString::from("{}"),
             covers_version: 0,
@@ -415,8 +450,19 @@ impl qobject::Backend {
             return;
         }
         let start = (index.max(0) as usize).min(queue.len() - 1);
+        // With shuffle on, the chosen song plays first and the rest follow
+        // in random order.
+        let order: Vec<usize> = if self.shuffle {
+            let mut rest: Vec<usize> = (0..queue.len()).filter(|i| *i != start).collect();
+            shuffle_in_place(&mut rest);
+            std::iter::once(start).chain(rest).collect()
+        } else {
+            (0..queue.len()).collect()
+        };
+        let first = if self.shuffle { 0 } else { start };
+        let natural = queue;
+        let queue: Vec<QueueEntry> = order.iter().map(|&i| natural[i].clone()).collect();
         let urls: Vec<String> = queue.iter().map(|e| client.stream_url(&e.song.id)).collect();
-
         if self.player.is_none() {
             match Player::new() {
                 Ok(player) => {
@@ -425,12 +471,15 @@ impl qobject::Backend {
                         qt.queue(move |this| this.on_player_event(event)).ok();
                     });
                     player.set_volume(self.volume);
+                    player.set_repeat(&self.repeat.to_string());
                     self.as_mut().rust_mut().player = Some(player);
                     let qt = self.qt_thread();
                     let mpris = Mpris::spawn(move |command| {
                         qt.queue(move |this| this.on_mpris_command(command)).ok();
                     });
                     mpris.send(Update::Volume(self.volume));
+                    mpris.send(Update::Shuffle(self.shuffle));
+                    mpris.send(Update::Repeat(self.repeat.to_string()));
                     self.as_mut().rust_mut().mpris = Some(mpris);
                 }
                 Err(e) => {
@@ -444,8 +493,11 @@ impl qobject::Backend {
         let mut rust = self.as_mut().rust_mut();
         rust.session.set_queue(ids);
         rust.queue = queue;
+        rust.natural = natural;
+        rust.order = order;
+        rust.reorder_target = None;
         if let Some(player) = rust.player.as_ref() {
-            if let Err(e) = player.load(&urls, start) {
+            if let Err(e) = player.load(&urls, first) {
                 drop(rust);
                 self.as_mut().set_status(QString::from(&e));
                 return;
@@ -453,6 +505,90 @@ impl qobject::Backend {
         }
         drop(rust);
         self.as_mut().set_queue_source(QString::from(&source));
+        self.as_mut().publish_queue();
+    }
+
+    fn publish_queue(mut self: Pin<&mut Self>) {
+        let list: Vec<_> = self
+            .queue
+            .iter()
+            .map(|e| {
+                json!({
+                    "id": e.song.id, "title": e.song.title, "artist": e.song.artist,
+                    "coverId": e.song.cover_art, "duration": e.song.duration,
+                })
+            })
+            .collect();
+        let json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".into());
+        self.as_mut().set_queue_json(QString::from(&json));
+    }
+
+    fn toggle_shuffle(mut self: Pin<&mut Self>) {
+        let on = !self.shuffle;
+        self.as_mut().set_shuffle(on);
+        if let Some(mpris) = self.mpris.as_ref() {
+            mpris.send(Update::Shuffle(on));
+        }
+        let Some(cur) = usize::try_from(self.queue_index).ok().filter(|i| *i < self.order.len()) else {
+            return;
+        };
+        let Some(client) = self.client.clone() else { return };
+        let playing = self.order[cur];
+        let n = self.natural.len();
+        // On: the playing song first, then the rest shuffled. Off: the
+        // page's order, with the playing song at its own place.
+        let (order, target) = if on {
+            let mut rest: Vec<usize> = (0..n).filter(|i| *i != playing).collect();
+            shuffle_in_place(&mut rest);
+            (std::iter::once(playing).chain(rest).collect::<Vec<_>>(), 0)
+        } else {
+            ((0..n).collect::<Vec<_>>(), playing)
+        };
+        let url = |i: &usize| client.stream_url(&self.natural[*i].song.id);
+        let before: Vec<String> = order[..target].iter().map(url).collect();
+        let after: Vec<String> = order[target + 1..].iter().map(url).collect();
+        if let Some(player) = self.player.as_ref() {
+            if let Err(e) = player.rebuild_around_current(&before, &after) {
+                eprintln!("prism: shuffle: {e}");
+                return;
+            }
+        }
+        let queue: Vec<QueueEntry> = order.iter().map(|&i| self.natural[i].clone()).collect();
+        let ids = queue.iter().map(|e| e.song.id.clone()).collect();
+        let mut rust = self.as_mut().rust_mut();
+        rust.session.reorder(ids, target);
+        rust.queue = queue;
+        rust.order = order;
+        rust.reorder_target = Some(target as i64);
+        drop(rust);
+        self.as_mut().set_queue_index(target as i32);
+        self.as_mut().publish_queue();
+    }
+
+    fn cycle_repeat(mut self: Pin<&mut Self>) {
+        let next = match self.repeat.to_string().as_str() {
+            "off" => "all",
+            "all" => "one",
+            _ => "off",
+        };
+        self.as_mut().apply_repeat(next);
+    }
+
+    fn apply_repeat(mut self: Pin<&mut Self>, mode: &str) {
+        if let Some(player) = self.player.as_ref() {
+            player.set_repeat(mode);
+        }
+        if let Some(mpris) = self.mpris.as_ref() {
+            mpris.send(Update::Repeat(mode.to_string()));
+        }
+        self.as_mut().set_repeat(QString::from(mode));
+    }
+
+    fn play_queue_index(self: Pin<&mut Self>, index: i32) {
+        let Some(i) = usize::try_from(index).ok().filter(|i| *i < self.queue.len()) else { return };
+        if let Some(player) = self.player.as_ref() {
+            player.play_index(i);
+        }
     }
 
     fn toggle_pause(self: Pin<&mut Self>) {
@@ -666,6 +802,12 @@ impl qobject::Backend {
             }
             Command::SeekTo(s) => self.seek_to(s),
             Command::Volume(v) => self.as_mut().set_output_volume(v),
+            Command::Shuffle(on) => {
+                if on != self.shuffle {
+                    self.toggle_shuffle();
+                }
+            }
+            Command::Repeat(mode) => self.apply_repeat(mode),
         }
     }
 
@@ -707,6 +849,12 @@ impl qobject::Backend {
                 self.as_mut().rust_mut().session.on_paused(p)
             }
             PlayerEvent::Index(i) => {
+                if let Some(target) = self.reorder_target {
+                    if i != target {
+                        return;
+                    }
+                    self.as_mut().rust_mut().reorder_target = None;
+                }
                 let reports = self.as_mut().rust_mut().session.on_index(i, Session::now());
                 let now = self.now_json_for(i);
                 let has_track = now != "null";
@@ -996,4 +1144,18 @@ fn mixed_page(
         })
         .collect();
     Ok((json.to_string(), pal, Shown { id: id.to_string(), cover_id, entries }))
+}
+
+/// Fisher-Yates with a xorshift generator seeded from the OS.
+fn shuffle_in_place(items: &mut [usize]) {
+    let mut seed = [0u8; 8];
+    let _ = getrandom::fill(&mut seed);
+    let mut x = u64::from_le_bytes(seed) | 1;
+    for i in (1..items.len()).rev() {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        let j = (x % (i as u64 + 1)) as usize;
+        items.swap(i, j);
+    }
 }
