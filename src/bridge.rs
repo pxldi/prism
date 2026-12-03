@@ -71,6 +71,8 @@ pub mod qobject {
         #[qproperty(bool, shot_queue)]
         /// tools/shot: be playing in the shot.
         #[qproperty(bool, shot_play)]
+        /// tools/shot: with PLAY, play this song instead of the page.
+        #[qproperty(QString, shot_song)]
         #[qproperty(QString, start_search)]
         #[qproperty(i32, window_width)]
         #[qproperty(i32, window_height)]
@@ -337,6 +339,7 @@ pub struct BackendRust {
     shot_menu: QString,
     shot_queue: bool,
     shot_play: bool,
+    shot_song: QString,
     start_search: QString,
     window_width: i32,
     window_height: i32,
@@ -458,6 +461,7 @@ impl Default for BackendRust {
             shot_menu: QString::from(&std::env::var("PRISM_MENU").unwrap_or_default()),
             shot_queue: std::env::var_os("PRISM_QUEUE").is_some_and(|s| !s.is_empty()),
             shot_play: std::env::var_os("PRISM_PLAY").is_some_and(|s| !s.is_empty()),
+            shot_song: QString::from(&std::env::var("PRISM_SONG").unwrap_or_default()),
             start_search: QString::from(&std::env::var("PRISM_SEARCH").unwrap_or_default()),
             window_width: 1440,
             window_height: 900,
