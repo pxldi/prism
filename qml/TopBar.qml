@@ -1,4 +1,5 @@
 import QtQuick
+import dev.pxldi.prism
 
 // Sticky top bar that grows out of the album's play button and turns back
 // into it.
@@ -90,8 +91,9 @@ Item {
         height: root.buttonSize
         x: root.buttonCenterX - width / 2
         y: root.buttonY - height / 2
-        icon: Icons.play
+        icon: root.albumPage.queued && Backend.playing ? Icons.pause : Icons.play
         iconSize: 26 * root.buttonSize / root.albumPage.playSize
+        onClicked: root.albumPage.queued ? Backend.togglePause() : Backend.playAlbum(0)
         color: "#0b0b10"
         hoverColor: "#0b0b10"
         background: root.accent

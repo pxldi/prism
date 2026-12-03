@@ -3,12 +3,16 @@
 
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::mpsc::{self, Sender};
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QColor, QString};
 use serde_json::json;
 
-use crate::{covers, credentials, palette, subsonic::Client};
+use crate::playback::{Report, Session};
+use crate::player::{Player, PlayerEvent};
+use crate::subsonic::{Album, Client, Song};
+use crate::{covers, credentials, palette};
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -50,8 +54,17 @@ pub mod qobject {
         #[qproperty(i32, shot_settle)]
         #[qproperty(i32, shot_scroll_from)]
         #[qproperty(bool, test_scroll)]
+        #[qproperty(bool, test_play)]
         #[qproperty(i32, window_width)]
         #[qproperty(i32, window_height)]
+        // Playback
+        #[qproperty(bool, playing)]
+        #[qproperty(f64, position)]
+        #[qproperty(f64, duration)]
+        #[qproperty(f64, volume)]
+        #[qproperty(QString, now_json)]
+        #[qproperty(QString, queue_album_id)]
+        #[qproperty(i32, queue_index)]
         type Backend = super::BackendRust;
 
         #[qinvokable]
@@ -65,6 +78,26 @@ pub mod qobject {
 
         #[qinvokable]
         fn window_shadow(self: &Backend, radius: i32, enable: bool);
+
+        /// Plays the album on screen from track `index`.
+        #[qinvokable]
+        fn play_album(self: Pin<&mut Backend>, index: i32);
+
+        #[qinvokable]
+        fn toggle_pause(self: Pin<&mut Backend>);
+
+        #[qinvokable]
+        fn next(self: Pin<&mut Backend>);
+
+        #[qinvokable]
+        fn previous(self: Pin<&mut Backend>);
+
+        /// `fraction` of the current track, 0 to 1.
+        #[qinvokable]
+        fn seek(self: Pin<&mut Backend>, fraction: f64);
+
+        #[qinvokable]
+        fn set_output_volume(self: Pin<&mut Backend>, volume: f64);
     }
 
     impl cxx_qt::Threading for Backend {}
@@ -90,9 +123,37 @@ pub struct BackendRust {
     shot_settle: i32,
     shot_scroll_from: i32,
     test_scroll: bool,
+    test_play: bool,
     window_width: i32,
     window_height: i32,
+    playing: bool,
+    position: f64,
+    duration: f64,
+    volume: f64,
+    now_json: QString,
+    queue_album_id: QString,
+    queue_index: i32,
     client: Option<Arc<Client>>,
+    /// The album on screen, kept so its play button can queue it.
+    shown: Option<ShownAlbum>,
+    queue: Vec<QueueEntry>,
+    player: Option<Player>,
+    session: Session,
+    reports: Option<Sender<Report>>,
+    /// mpv's pause flag; `playing` also needs a current track.
+    paused: bool,
+}
+
+struct ShownAlbum {
+    album: Album,
+    cover: Option<String>,
+}
+
+struct QueueEntry {
+    song: Song,
+    album_id: String,
+    album_name: String,
+    cover: Option<String>,
 }
 
 impl Default for BackendRust {
@@ -117,9 +178,23 @@ impl Default for BackendRust {
             shot_settle: 400,
             shot_scroll_from: -1,
             test_scroll: std::env::var_os("PRISM_TEST_SCROLL").is_some(),
+            test_play: std::env::var_os("PRISM_TEST_PLAY").is_some(),
             window_width: 1440,
             window_height: 900,
+            playing: false,
+            position: 0.0,
+            duration: 0.0,
+            volume: 0.7,
+            now_json: QString::from("null"),
+            queue_album_id: QString::default(),
+            queue_index: -1,
             client: None,
+            shown: None,
+            queue: Vec::new(),
+            player: None,
+            session: Session::default(),
+            reports: None,
+            paused: false,
         }
     }
 }
@@ -170,6 +245,8 @@ impl qobject::Backend {
             let result = load_library();
             qt.queue(move |mut this| match result {
                 Ok((client, albums, first)) => {
+                    let reports = spawn_reporter(client.clone());
+                    this.as_mut().rust_mut().reports = Some(reports);
                     this.as_mut().rust_mut().client = Some(client);
                     this.as_mut().set_albums_json(QString::from(&albums));
                     this.as_mut().set_status(QString::from(""));
@@ -197,7 +274,8 @@ impl qobject::Backend {
             let result = load_album(&client, &id);
             qt.queue(move |mut this| {
                 match result {
-                    Ok((json, pal)) => {
+                    Ok((json, pal, shown)) => {
+                        this.as_mut().rust_mut().shown = Some(shown);
                         this.as_mut().set_accent(rgb(pal.accent));
                         this.as_mut().set_tint(rgb(pal.tint));
                         this.as_mut().set_colors_json(QString::from(&colors_json(&pal)));
@@ -218,6 +296,181 @@ impl qobject::Backend {
     fn window_shadow(&self, radius: i32, enable: bool) {
         qobject::set_window_shadow(radius, enable);
     }
+
+    fn play_album(mut self: Pin<&mut Self>, index: i32) {
+        let Some(client) = self.client.clone() else { return };
+        let Some(shown) = self.shown.as_ref() else { return };
+        let queue: Vec<QueueEntry> = shown
+            .album
+            .song
+            .iter()
+            .map(|song| QueueEntry {
+                song: song.clone(),
+                album_id: shown.album.id.clone(),
+                album_name: shown.album.name.clone(),
+                cover: shown.cover.clone(),
+            })
+            .collect();
+        if queue.is_empty() {
+            return;
+        }
+        let start = (index.max(0) as usize).min(queue.len() - 1);
+        let urls: Vec<String> = queue.iter().map(|e| client.stream_url(&e.song.id)).collect();
+        let album_id = queue[0].album_id.clone();
+
+        if self.player.is_none() {
+            match Player::new() {
+                Ok(player) => {
+                    let qt = self.qt_thread();
+                    player.spawn_events(move |event| {
+                        qt.queue(move |this| this.on_player_event(event)).ok();
+                    });
+                    player.set_volume(self.volume);
+                    self.as_mut().rust_mut().player = Some(player);
+                }
+                Err(e) => {
+                    self.as_mut().set_status(QString::from(&e));
+                    return;
+                }
+            }
+        }
+
+        let ids = queue.iter().map(|e| e.song.id.clone()).collect();
+        let mut rust = self.as_mut().rust_mut();
+        rust.session.set_queue(ids);
+        rust.queue = queue;
+        if let Some(player) = rust.player.as_ref() {
+            if let Err(e) = player.load(&urls, start) {
+                drop(rust);
+                self.as_mut().set_status(QString::from(&e));
+                return;
+            }
+        }
+        drop(rust);
+        self.as_mut().set_queue_album_id(QString::from(&album_id));
+    }
+
+    fn toggle_pause(self: Pin<&mut Self>) {
+        if self.queue.is_empty() {
+            self.play_album(0);
+            return;
+        }
+        if let Some(player) = self.player.as_ref() {
+            player.set_paused(self.playing);
+        }
+    }
+
+    fn next(self: Pin<&mut Self>) {
+        if let Some(player) = self.player.as_ref() {
+            player.next();
+        }
+    }
+
+    fn previous(self: Pin<&mut Self>) {
+        let Some(player) = self.player.as_ref() else { return };
+        // Like every player: back to the start first, then to the track before.
+        if self.position > 3.0 {
+            player.seek(0.0);
+        } else {
+            player.previous();
+        }
+    }
+
+    fn seek(self: Pin<&mut Self>, fraction: f64) {
+        if let Some(player) = self.player.as_ref() {
+            player.seek(fraction.clamp(0.0, 1.0) * self.duration);
+        }
+    }
+
+    fn set_output_volume(mut self: Pin<&mut Self>, volume: f64) {
+        if let Some(player) = self.player.as_ref() {
+            player.set_volume(volume);
+        }
+        self.as_mut().set_volume(volume.clamp(0.0, 1.0));
+    }
+
+    fn on_player_event(mut self: Pin<&mut Self>, event: PlayerEvent) {
+        let reports = match event {
+            PlayerEvent::Position(p) => {
+                self.as_mut().set_position(p);
+                self.as_mut().rust_mut().session.on_position(p)
+            }
+            PlayerEvent::Duration(d) => {
+                self.as_mut().set_duration(d);
+                self.as_mut().rust_mut().session.on_duration(d);
+                vec![]
+            }
+            PlayerEvent::Paused(p) => {
+                self.as_mut().rust_mut().paused = p;
+                let has_track = self.session.current_id().is_some();
+                self.as_mut().set_playing(!p && has_track);
+                self.as_mut().rust_mut().session.on_paused(p)
+            }
+            PlayerEvent::Index(i) => {
+                let reports = self.as_mut().rust_mut().session.on_index(i, Session::now());
+                let now = usize::try_from(i).ok().and_then(|i| self.queue.get(i)).map(|e| {
+                    json!({
+                        "id": e.song.id, "title": e.song.title, "artist": e.song.artist,
+                        "album": e.album_name, "albumId": e.album_id, "cover": e.cover,
+                        "duration": e.song.duration,
+                    })
+                });
+                let has_track = now.is_some();
+                self.as_mut().set_queue_index(i as i32);
+                self.as_mut().set_now_json(QString::from(
+                    &now.map(|n| n.to_string()).unwrap_or_else(|| "null".into()),
+                ));
+                self.as_mut().set_position(0.0);
+                let playing = has_track && !self.paused;
+                self.as_mut().set_playing(playing);
+                reports
+            }
+            PlayerEvent::Idle(idle) => {
+                if idle {
+                    self.as_mut().set_playing(false);
+                }
+                vec![]
+            }
+            PlayerEvent::Seeked => self.as_mut().rust_mut().session.on_seeked(),
+            PlayerEvent::Error(e) => {
+                eprintln!("prism: {e}");
+                vec![]
+            }
+        };
+        if let Some(tx) = self.reports.as_ref() {
+            for r in reports {
+                let _ = tx.send(r);
+            }
+        }
+    }
+}
+
+/// One thread sends reports to the server in order, so a slow request never
+/// blocks the UI and saves never overtake each other.
+fn spawn_reporter(client: Arc<Client>) -> Sender<Report> {
+    let (tx, rx) = mpsc::channel::<Report>();
+    // Tests set PRISM_DRY_REPORTS so they neither count plays nor overwrite
+    // the saved queue (which the Discord status reads).
+    let dry = std::env::var_os("PRISM_DRY_REPORTS").is_some();
+    std::thread::spawn(move || {
+        for report in rx {
+            if dry {
+                eprintln!("prism: report {report:?}");
+                continue;
+            }
+            let result = match &report {
+                Report::NowPlaying { id, started_ms } => client.scrobble(id, *started_ms, false),
+                Report::Scrobble { id, started_ms } => client.scrobble(id, *started_ms, true),
+                Report::SaveQueue { ids, current, position_ms } => {
+                    client.save_play_queue(ids, current, *position_ms)
+                }
+            };
+            if let Err(e) = result {
+                eprintln!("prism: report failed: {e}");
+            }
+        }
+    });
+    tx
 }
 
 type Library = (Arc<Client>, String, Option<String>);
@@ -264,7 +517,7 @@ fn load_library() -> Result<Library, String> {
     Ok((client, serde_json::to_string(&list).unwrap_or_default(), first))
 }
 
-fn load_album(client: &Client, id: &str) -> Result<(String, palette::Palette), String> {
+fn load_album(client: &Client, id: &str) -> Result<(String, palette::Palette, ShownAlbum), String> {
     let album = client.album(id)?;
     let (cover, pal) = match album.cover_art.as_deref().map(|c| covers::get(client, c, 1000)) {
         Some(Ok(path)) => {
@@ -289,7 +542,8 @@ fn load_album(client: &Client, id: &str) -> Result<(String, palette::Palette), S
     let json = json!({
         "id": album.id, "name": album.name, "artist": album.artist,
         "year": album.year, "genre": album.genre, "duration": album.duration,
-        "cover": cover, "multiDisc": multi_disc, "tracks": tracks,
+        "cover": cover.clone(), "multiDisc": multi_disc, "tracks": tracks,
     });
-    Ok((json.to_string(), pal))
+    let shown = ShownAlbum { cover, album };
+    Ok((json.to_string(), pal, shown))
 }

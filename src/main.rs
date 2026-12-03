@@ -3,6 +3,8 @@ mod cli;
 mod covers;
 mod credentials;
 mod palette;
+mod playback;
+mod player;
 mod subsonic;
 
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QUrl};

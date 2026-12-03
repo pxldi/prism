@@ -7,6 +7,9 @@ Item {
     required property int index
     property color accent
     property bool current: false
+    property bool playing: false
+    // Play this track, or pause/resume it when it is the current one.
+    signal play
 
     height: 56
 
@@ -62,8 +65,9 @@ Item {
         IconButton {
             anchors.centerIn: parent
             width: 32; height: 32
-            icon: Icons.play
+            icon: root.playing ? Icons.pause : Icons.play
             iconSize: 16
+            onClicked: root.play()
             color: Theme.text
             hoverBackground: "transparent"
             opacity: root.hovered ? 1 : 0
@@ -158,5 +162,6 @@ Item {
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton
         z: -1
+        onDoubleClicked: root.play()
     }
 }

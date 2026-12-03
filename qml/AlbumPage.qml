@@ -1,4 +1,5 @@
 import QtQuick
+import dev.pxldi.prism
 import QtQuick.Effects
 
 // Album header and track list. Lives inside the scrolling Flickable in Main.
@@ -15,6 +16,9 @@ Column {
     readonly property real playCenterY: header.height + actions.height / 2
     readonly property real playSize: 58
     readonly property bool coverReady: cover.status === Image.Ready
+    // Playback state of this album, for the play button and the track list.
+    readonly property bool queued: album !== null && Backend.queueAlbumId === album.id
+    readonly property string nowId: JSON.parse(Backend.nowJson)?.id ?? ""
 
     spacing: 0
 
@@ -156,7 +160,8 @@ Column {
                 width: root.playSize; height: root.playSize
                 scale: root.playScale
                 opacity: root.playOpacity
-                icon: Icons.play
+                icon: root.queued && Backend.playing ? Icons.pause : Icons.play
+                onClicked: root.queued ? Backend.togglePause() : Backend.playAlbum(0)
                 iconSize: 26
                 color: "#0b0b10"
                 hoverColor: "#0b0b10"
@@ -226,7 +231,9 @@ Column {
             width: root.width - 64
             track: modelData
             accent: root.accent
-            current: index === 0
+            current: root.queued && modelData.id === root.nowId
+            playing: current && Backend.playing
+            onPlay: current ? Backend.togglePause() : Backend.playAlbum(index)
         }
     }
 

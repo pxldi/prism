@@ -154,6 +154,40 @@ impl Client {
         serde_json::from_value(album).map_err(|e| format!("getAlbum: {e}"))
     }
 
+    /// URL mpv streams a song from. It carries the auth parameters, so it
+    /// goes to mpv only, never to QML or a log. `format=raw` asks for the
+    /// original file instead of a transcode.
+    pub fn stream_url(&self, id: &str) -> String {
+        let mut url = reqwest::Url::parse(&self.endpoint("stream")).expect("server URL");
+        {
+            let mut q = url.query_pairs_mut();
+            for (k, v) in self.auth_params() {
+                q.append_pair(k, &v);
+            }
+            q.append_pair("id", id);
+            q.append_pair("format", "raw");
+        }
+        url.to_string()
+    }
+
+    /// Saves the queue, the current song and the position in it. The Discord
+    /// presence service polls `getPlayQueue` to notice pauses.
+    pub fn save_play_queue(&self, ids: &[String], current: &str, position_ms: u64) -> Result<(), String> {
+        let position = position_ms.to_string();
+        let mut params: Vec<(&str, &str)> = ids.iter().map(|id| ("id", id.as_str())).collect();
+        params.push(("current", current));
+        params.push(("position", &position));
+        self.call("savePlayQueue", &params).map(|_| ())
+    }
+
+    /// `submission = false` reports now playing; `true` records a play,
+    /// which is the only way Aurral counts one.
+    pub fn scrobble(&self, id: &str, started_ms: u64, submission: bool) -> Result<(), String> {
+        let time = started_ms.to_string();
+        let submission = if submission { "true" } else { "false" };
+        self.call("scrobble", &[("id", id), ("time", &time), ("submission", submission)]).map(|_| ())
+    }
+
     pub fn cover_art(&self, id: &str, size: u32) -> Result<Vec<u8>, String> {
         let size = size.to_string();
         let resp = self

@@ -382,6 +382,19 @@ Window {
     }
 
     Shortcut {
+        sequence: "Space"
+        onActivated: Backend.togglePause()
+    }
+    Shortcut {
+        sequence: "Ctrl+Right"
+        onActivated: Backend.next()
+    }
+    Shortcut {
+        sequence: "Ctrl+Left"
+        onActivated: Backend.previous()
+    }
+
+    Shortcut {
         sequence: "Ctrl+B"
         onActivated: {
             const styles = ["mesh", "soft", "panels", "header", "black", "full"];
@@ -426,6 +439,32 @@ Window {
     FrameAnimation {
         running: scrollTest.running
         onTriggered: console.log("scrolltest", (elapsedTime * 1000).toFixed(1), page.contentY.toFixed(2))
+    }
+
+    // PRISM_TEST_PLAY: play the album from track 2, seek, pause, skip, and
+    // log the player state at each step. Run with PRISM_AO=null and
+    // PRISM_DRY_REPORTS=1.
+    Timer {
+        id: playTest
+        property int step: 0
+        interval: 1500
+        repeat: true
+        running: Backend.testPlay && !Backend.busy && albumPage.opacity === 1
+        onTriggered: {
+            const s = () => console.log("playtest", step, "playing", Backend.playing,
+                "index", Backend.queueIndex, "pos", Backend.position.toFixed(1),
+                "dur", Backend.duration.toFixed(1), "now", JSON.parse(Backend.nowJson)?.title);
+            switch (step++) {
+            case 0: Backend.playAlbum(1); break;
+            case 2: s(); Backend.seek(0.5); break;
+            case 3: s(); Backend.togglePause(); break;
+            case 4: s(); Backend.next(); break;
+            case 5: s(); Backend.togglePause(); break;
+            case 6: s(); break;
+            case 7: Qt.quit(); break;
+            default: s();
+            }
+        }
     }
 
     // tools/shot: wait until loading is done, then save a frame and quit.
