@@ -59,6 +59,7 @@ fn main() {
     .files(["src/bridge.rs"])
     .qt_module("Gui")
     .qt_module("Quick")
+    .qt_module("DBus")
     .include_dir("cpp")
     .cpp_file("cpp/window_effects.cpp")
     .qrc_resources(QResources::new().resource(QResource::new().files(resources)));
