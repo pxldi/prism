@@ -46,7 +46,11 @@ GlassPanel {
                 width: root.thumbSize
                 height: root.thumbSize
                 radius: Math.max(6, root.radius - root.inset)
-                source: root.track?.cover ?? ""
+                source: {
+                // Asks again when a cover arrives (covers_version).
+                const c = root.track?.cover ?? "";
+                return c === "" ? "" : c + "?v=" + Backend.coversVersion;
+            }
             }
 
             Column {
@@ -209,7 +213,11 @@ GlassPanel {
             Layout.preferredWidth: root.thumbSize
             Layout.preferredHeight: root.thumbSize
             radius: root.thumbSize / 2
-            source: root.track?.cover ?? ""
+            source: {
+                // Asks again when a cover arrives (covers_version).
+                const c = root.track?.cover ?? "";
+                return c === "" ? "" : c + "?v=" + Backend.coversVersion;
+            }
         }
 
         // Title and artist in a block of fixed width, so the heart keeps

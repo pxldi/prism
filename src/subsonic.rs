@@ -28,8 +28,51 @@ pub struct AlbumSummary {
     pub artist: String,
     pub cover_art: Option<String>,
     pub year: Option<i32>,
+}
+
+/// A starred album in the library; `release_types` says album, EP, single.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StarredAlbum {
+    pub id: String,
+    pub name: String,
     #[serde(default)]
-    pub song_count: i32,
+    pub artist: String,
+    pub cover_art: Option<String>,
+    pub starred: Option<String>,
+    #[serde(default)]
+    pub release_types: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StarredArtist {
+    pub id: String,
+    pub name: String,
+    pub cover_art: Option<String>,
+    pub starred: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Playlist {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub owner: String,
+    pub created: Option<String>,
+    pub changed: Option<String>,
+    pub cover_art: Option<String>,
+    /// Songs; only filled by `getPlaylist`.
+    #[serde(default)]
+    pub entry: Vec<Song>,
+}
+
+#[derive(Debug, Default)]
+pub struct Starred {
+    pub songs: Vec<Song>,
+    pub albums: Vec<StarredAlbum>,
+    pub artists: Vec<StarredArtist>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -163,12 +206,32 @@ impl Client {
         serde_json::from_value(album).map_err(|e| format!("getAlbum: {e}"))
     }
 
-    /// Starred songs. Every one carries its `starred` timestamp, which is
-    /// what "sort by date liked" uses.
-    pub fn starred_songs(&self) -> Result<Vec<Song>, String> {
+    /// Starred songs, albums and artists. Every one carries its `starred`
+    /// timestamp, which is what "sort by date liked" uses.
+    pub fn starred(&self) -> Result<Starred, String> {
         let v = self.call("getStarred2", &[])?;
-        let songs = v.pointer("/starred2/song").cloned().unwrap_or(Value::Array(vec![]));
-        serde_json::from_value(songs).map_err(|e| format!("getStarred2: {e}"))
+        let list = |key: &str| v.pointer(&format!("/starred2/{key}")).cloned().unwrap_or(Value::Array(vec![]));
+        Ok(Starred {
+            songs: serde_json::from_value(list("song")).map_err(|e| format!("getStarred2 songs: {e}"))?,
+            albums: serde_json::from_value(list("album")).map_err(|e| format!("getStarred2 albums: {e}"))?,
+            artists: serde_json::from_value(list("artist")).map_err(|e| format!("getStarred2 artists: {e}"))?,
+        })
+    }
+
+    pub fn starred_songs(&self) -> Result<Vec<Song>, String> {
+        Ok(self.starred()?.songs)
+    }
+
+    pub fn playlists(&self) -> Result<Vec<Playlist>, String> {
+        let v = self.call("getPlaylists", &[])?;
+        let list = v.pointer("/playlists/playlist").cloned().unwrap_or(Value::Array(vec![]));
+        serde_json::from_value(list).map_err(|e| format!("getPlaylists: {e}"))
+    }
+
+    pub fn playlist(&self, id: &str) -> Result<Playlist, String> {
+        let v = self.call("getPlaylist", &[("id", id)])?;
+        let p = v.get("playlist").cloned().ok_or("getPlaylist: no playlist")?;
+        serde_json::from_value(p).map_err(|e| format!("getPlaylist: {e}"))
     }
 
     /// Likes or unlikes a song.

@@ -24,6 +24,9 @@ ListView {
     readonly property real playCenterY: headerHeight + actionsHeight / 2
     readonly property real playSize: 58
     readonly property bool liked: album?.kind === "liked"
+    // Songs from different albums (liked songs, a playlist): rows show
+    // cover and album.
+    readonly property bool mixed: liked || album?.kind === "playlist"
     readonly property bool coverReady: liked || (headerItem?.coverReady ?? false)
     // Playback state of this page, for the play button and the rows.
     readonly property bool queued: album !== null && Backend.queueSource === album.id
@@ -123,7 +126,7 @@ ListView {
             spacing: 10
 
             Text {
-                text: root.liked ? qsTr("Playlist") : qsTr("Album")
+                text: root.mixed ? qsTr("Playlist") : qsTr("Album")
                 color: Theme.text
                 font.family: Theme.font
                 font.pixelSize: 14
@@ -148,7 +151,8 @@ ListView {
                 spacing: 6
                 topPadding: 6
                 Text {
-                    text: root.liked ? qsTr("Your favorites") : (root.album?.artist ?? "")
+                    text: root.liked ? qsTr("Your favorites")
+                        : (root.album?.kind === "playlist" ? (root.album?.owner ?? "") : (root.album?.artist ?? ""))
                     color: Theme.text
                     font.family: Theme.font
                     font.pixelSize: 15
@@ -186,7 +190,7 @@ ListView {
                 Behavior on background { ColorAnimation { duration: Theme.slow } }
             }
             IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.shuffle; iconSize: 26; width: 44; height: 44; hoverBackground: "transparent" }
-            IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.heartOutline; iconSize: 26; width: 44; height: 44; hoverBackground: "transparent"; visible: !root.liked }
+            IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.heartOutline; iconSize: 26; width: 44; height: 44; hoverBackground: "transparent"; visible: !root.mixed }
             IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.more; iconSize: 26; width: 44; height: 44; hoverBackground: "transparent" }
         }
 
@@ -197,7 +201,7 @@ ListView {
             y: root.headerHeight + root.actionsHeight
             width: root.width - 64
             height: 40
-            readonly property bool wide: root.liked && width > 760
+            readonly property bool wide: root.mixed && width > 760
 
             Text {
                 x: 16; width: 32
@@ -209,7 +213,7 @@ ListView {
                 font.pixelSize: 14
             }
             Text {
-                x: root.liked ? 112 : 64
+                x: root.mixed ? 112 : 64
                 anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Title")
                 color: Theme.textDim
@@ -228,7 +232,7 @@ ListView {
             Text {
                 x: columns.width - 132 - 120
                 anchors.verticalCenter: parent.verticalCenter
-                visible: columns.wide
+                visible: columns.wide && root.liked
                 text: qsTr("Date added")
                 color: Theme.textDim
                 font.family: Theme.font
@@ -268,7 +272,7 @@ ListView {
             track: slot.modelData
             index: slot.index
             accent: root.accent
-            wide: root.liked
+            wide: root.mixed
             current: root.queued && slot.modelData.id === root.nowId
             playing: current && Backend.playing
             onPlay: current ? Backend.togglePause() : Backend.playAlbum(slot.index)

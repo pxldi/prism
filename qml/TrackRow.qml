@@ -100,7 +100,11 @@ Item {
         height: 40
         active: root.wide
         sourceComponent: Image {
-            source: root.track.thumb ?? ""
+            // Fetched on demand; covers_version changes when it arrives.
+            source: {
+                void Backend.coversVersion;
+                return Backend.coverUrl(root.track.coverId ?? "", 80, 12);
+            }
             sourceSize: Qt.size(80, 80)
             asynchronous: true
             smooth: true
@@ -153,7 +157,7 @@ Item {
         x: root.addedX
         width: 120
         anchors.verticalCenter: parent.verticalCenter
-        visible: root.showColumns
+        visible: root.showColumns && !!root.track.added
         text: Icons.relativeDate(root.track.added)
         color: Theme.textDim
         font.family: Theme.font

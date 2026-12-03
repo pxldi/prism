@@ -41,7 +41,7 @@ pub mod qobject {
         #[qml_singleton]
         #[qproperty(QString, status)]
         #[qproperty(bool, busy)]
-        #[qproperty(QString, albums_json)]
+        #[qproperty(QString, library_json)]
         #[qproperty(QString, album_json)]
         #[qproperty(QColor, accent)]
         #[qproperty(QColor, tint)]
@@ -72,6 +72,9 @@ pub mod qobject {
         /// Likes changed in this session, as a JSON object id -> bool. Rows
         /// prefer it over the `starred` flag they were loaded with.
         #[qproperty(QString, star_changes)]
+        /// Goes up whenever a cover arrives, so bindings that asked
+        /// `cover_url` for a missing cover ask again.
+        #[qproperty(i32, covers_version)]
         type Backend = super::BackendRust;
 
         #[qinvokable]
@@ -95,6 +98,9 @@ pub mod qobject {
         fn open_liked(self: Pin<&mut Backend>);
 
         #[qinvokable]
+        fn open_playlist(self: Pin<&mut Backend>, id: &QString);
+
+        #[qinvokable]
         fn toggle_pause(self: Pin<&mut Backend>);
 
         #[qinvokable]
@@ -110,6 +116,12 @@ pub mod qobject {
         #[qinvokable]
         fn set_output_volume(self: Pin<&mut Backend>, volume: f64);
 
+        /// URL of a rounded cover thumbnail of `size` px if it is cached;
+        /// otherwise "" and the cover is fetched in the background, after
+        /// which `covers_version` changes.
+        #[qinvokable]
+        fn cover_url(self: Pin<&mut Backend>, id: &QString, size: i32, radius: f64) -> QString;
+
         /// Likes the song, or unlikes it if it is liked.
         #[qinvokable]
         fn toggle_star(self: Pin<&mut Backend>, id: &QString);
@@ -124,7 +136,7 @@ pub struct BackendRust {
     busy: bool,
     // The prototype hands lists to QML as JSON; a QAbstractListModel comes
     // once the views need incremental updates.
-    albums_json: QString,
+    library_json: QString,
     album_json: QString,
     accent: QColor,
     tint: QColor,
@@ -151,6 +163,9 @@ pub struct BackendRust {
     queue_source: QString,
     queue_index: i32,
     star_changes: QString,
+    covers_version: i32,
+    /// Covers being fetched, so a row asking twice does not fetch twice.
+    covers_pending: std::collections::HashSet<String>,
     /// The likes behind `star_changes`.
     stars: std::collections::HashMap<String, bool>,
     client: Option<Arc<Client>>,
@@ -189,7 +204,7 @@ impl Default for BackendRust {
         Self {
             status: QString::from("Starting"),
             busy: false,
-            albums_json: QString::from("[]"),
+            library_json: QString::from("[]"),
             album_json: QString::from("null"),
             accent: rgb(p.accent),
             tint: rgb(p.tint),
@@ -218,6 +233,8 @@ impl Default for BackendRust {
             queue_source: QString::default(),
             queue_index: -1,
             star_changes: QString::from("{}"),
+            covers_version: 0,
+            covers_pending: std::collections::HashSet::new(),
             stars: std::collections::HashMap::new(),
             client: None,
             shown: None,
@@ -277,15 +294,26 @@ impl qobject::Backend {
         std::thread::spawn(move || {
             let result = load_library();
             qt.queue(move |mut this| match result {
-                Ok((client, albums, first)) => {
+                Ok((client, library, first)) => {
                     let reports = spawn_reporter(client.clone());
                     this.as_mut().rust_mut().reports = Some(reports);
                     this.as_mut().rust_mut().client = Some(client);
-                    this.as_mut().set_albums_json(QString::from(&albums));
+                    this.as_mut().set_library_json(QString::from(&library));
                     this.as_mut().set_status(QString::from(""));
-                    // tools/shot: START=liked opens the liked songs first.
-                    if std::env::var("PRISM_START").is_ok_and(|s| s == "liked") {
+                    // tools/shot: START=liked or START=playlist opens that first.
+                    let start = std::env::var("PRISM_START").unwrap_or_default();
+                    let first_playlist = serde_json::from_str::<serde_json::Value>(&library)
+                        .ok()
+                        .and_then(|v| {
+                            v.as_array()?
+                                .iter()
+                                .find(|i| i["kind"] == "playlist")
+                                .and_then(|i| i["id"].as_str().map(str::to_string))
+                        });
+                    if start == "liked" {
                         this.open_liked();
+                    } else if let (true, Some(id)) = (start == "playlist", first_playlist) {
+                        this.open_playlist(&QString::from(&id));
                     } else if let Some(id) = first {
                         this.open_album(&QString::from(&id));
                     } else {
@@ -325,12 +353,24 @@ impl qobject::Backend {
         });
     }
 
-    fn open_liked(mut self: Pin<&mut Self>) {
+    fn open_liked(self: Pin<&mut Self>) {
+        self.open_page(None);
+    }
+
+    fn open_playlist(self: Pin<&mut Self>, id: &QString) {
+        self.open_page(Some(id.to_string()));
+    }
+
+    /// Loads liked songs (`None`) or a playlist on a worker thread.
+    fn open_page(mut self: Pin<&mut Self>, playlist: Option<String>) {
         let Some(client) = self.client.clone() else { return };
         self.as_mut().set_busy(true);
         let qt = self.qt_thread();
         std::thread::spawn(move || {
-            let result = load_liked(&client);
+            let result = match &playlist {
+                Some(id) => load_playlist(&client, id),
+                None => load_liked(&client),
+            };
             qt.queue(move |mut this| {
                 match result {
                     Ok((json, pal, shown)) => {
@@ -457,6 +497,58 @@ impl qobject::Backend {
         self.as_mut().set_volume(volume);
     }
 
+    fn cover_url(mut self: Pin<&mut Self>, id: &QString, size: i32, radius: f64) -> QString {
+        let id = id.to_string();
+        if id.is_empty() {
+            return QString::default();
+        }
+        let (size, radius) = (size.max(16) as u32, radius as f32);
+        let path = covers::thumb_path(&id, 128, size, radius);
+        if path.exists() {
+            return QString::from(&covers::file_url(&path));
+        }
+        let key = format!("{id}|{size}|{radius}");
+        let Some(client) = self.client.clone() else { return QString::default() };
+        if self.as_mut().rust_mut().covers_pending.insert(key.clone()) {
+            let qt = self.qt_thread();
+            std::thread::spawn(move || {
+                let ok = covers::ensure_thumb(&client, &id, 128, size, radius).is_ok();
+                qt.queue(move |mut this| {
+                    this.as_mut().rust_mut().covers_pending.remove(&key);
+                    if ok {
+                        let v = this.covers_version + 1;
+                        this.as_mut().set_covers_version(v);
+                    }
+                })
+                .ok();
+            });
+        }
+        QString::default()
+    }
+
+    /// The player bar shows the playing song's 128 px cover; songs from
+    /// liked songs or a playlist may not have it cached yet.
+    fn fetch_playing_cover(self: Pin<&mut Self>) {
+        let Some(client) = self.client.clone() else { return };
+        let index = usize::try_from(self.queue_index).ok();
+        let Some(cover_id) = index.and_then(|i| self.queue.get(i)).and_then(|e| e.song.cover_art.clone()) else {
+            return;
+        };
+        if covers::path(&cover_id, 128).exists() {
+            return;
+        }
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            if covers::get(&client, &cover_id, 128).is_ok() {
+                qt.queue(move |mut this| {
+                    let v = this.covers_version + 1;
+                    this.as_mut().set_covers_version(v);
+                })
+                .ok();
+            }
+        });
+    }
+
     fn is_starred(&self, id: &str) -> bool {
         if let Some(s) = self.stars.get(id) {
             return *s;
@@ -563,6 +655,7 @@ impl qobject::Backend {
                     })
                 });
                 let has_track = now.is_some();
+                self.as_mut().fetch_playing_cover();
                 if let Some(mpris) = self.mpris.as_ref() {
                     let entry = usize::try_from(i).ok().and_then(|i| self.queue.get(i).map(|e| (i, e)));
                     mpris.send(match entry {
@@ -643,48 +736,93 @@ fn spawn_reporter(client: Arc<Client>) -> Sender<Report> {
 
 type Library = (Arc<Client>, String, Option<String>);
 
+/// One entry of the sidebar library.
+struct LibraryItem {
+    kind: &'static str,
+    id: String,
+    name: String,
+    /// "Playlist", "Album", "EP", "Single", "Compilation" or "Artist".
+    label: &'static str,
+    /// Owner of a playlist, artist of an album; empty for artists.
+    by: String,
+    /// Playlists: last change; albums and artists: when they were liked.
+    date: String,
+    cover_art: Option<String>,
+}
+
+fn album_label(types: &[String]) -> &'static str {
+    let has = |t: &str| types.iter().any(|x| x.eq_ignore_ascii_case(t));
+    if has("ep") {
+        "EP"
+    } else if has("single") {
+        "Single"
+    } else if has("compilation") && !has("album") {
+        "Compilation"
+    } else {
+        "Album"
+    }
+}
+
 fn load_library() -> Result<Library, String> {
     let creds = credentials::load()?.ok_or("No server login stored. Run `prism login`.")?;
     let client = Arc::new(Client::new(creds));
-    let albums = client.album_list("newest", 60)?;
+    let playlists = client.playlists()?;
+    let starred = client.starred()?;
 
-    // Small covers for the sidebar, four at a time.
-    let covers: Vec<Option<String>> = std::thread::scope(|s| {
-        let chunks: Vec<_> = albums.chunks(albums.len().div_ceil(4).max(1)).collect();
-        let handles: Vec<_> = chunks
-            .into_iter()
-            .map(|chunk| {
-                let client = &client;
-                s.spawn(move || {
-                    chunk
-                        .iter()
-                        .map(|a| {
-                            let id = a.cover_art.as_deref()?;
-                            let path = covers::get(client, id, 128).ok()?;
-                            // Shown at 48 px with 6 px corners.
-                            let thumb = covers::rounded_thumb(&path, 96, 12.0).unwrap_or(path);
-                            Some(covers::file_url(&thumb))
-                        })
-                        .collect::<Vec<_>>()
-                })
-            })
-            .collect();
-        handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
-    });
+    let mut items: Vec<LibraryItem> = Vec::new();
+    for p in playlists {
+        items.push(LibraryItem {
+            kind: "playlist",
+            date: p.changed.clone().or(p.created.clone()).unwrap_or_default(),
+            id: p.id,
+            name: p.name,
+            label: "Playlist",
+            by: p.owner,
+            cover_art: p.cover_art,
+        });
+    }
+    for a in starred.albums {
+        items.push(LibraryItem {
+            kind: "album",
+            label: album_label(&a.release_types),
+            date: a.starred.unwrap_or_default(),
+            id: a.id,
+            name: a.name,
+            by: a.artist,
+            cover_art: a.cover_art,
+        });
+    }
+    for a in starred.artists {
+        items.push(LibraryItem {
+            kind: "artist",
+            label: "Artist",
+            date: a.starred.unwrap_or_default(),
+            id: a.id,
+            name: a.name,
+            by: String::new(),
+            cover_art: a.cover_art,
+        });
+    }
+    // ISO 8601 timestamps sort as strings; newest first.
+    items.sort_by(|a, b| b.date.cmp(&a.date));
 
-    let list: Vec<_> = albums
+    // Covers are not fetched here: the rows ask for them as they show
+    // (cover_url), so a long library starts as fast as a short one.
+    let list: Vec<_> = items
         .iter()
-        .zip(covers)
-        .map(|(a, cover)| {
+        .map(|i| {
             json!({
-                "id": a.id, "name": a.name, "artist": a.artist,
-                "year": a.year, "songCount": a.song_count, "cover": cover,
+                "kind": i.kind, "id": i.id, "name": i.name, "label": i.label,
+                "by": i.by, "date": i.date, "coverId": i.cover_art,
             })
         })
         .collect();
-    // tools/shot can open another album than the newest.
+
+    // The first page is the newest album on the server; tools/shot can pick
+    // another one with ALBUM=n.
     let pick = std::env::var("PRISM_ALBUM").ok().and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
-    let first = albums.get(pick).or(albums.first()).map(|a| a.id.clone());
+    let newest = client.album_list("newest", (pick + 1).max(1) as u32)?;
+    let first = newest.get(pick).or(newest.first()).map(|a| a.id.clone());
     Ok((client, serde_json::to_string(&list).unwrap_or_default(), first))
 }
 
@@ -735,64 +873,61 @@ fn load_liked(client: &Client) -> Result<(String, palette::Palette, Shown), Stri
     let mut songs = client.starred_songs()?;
     // ISO 8601 timestamps sort as strings; newest like first.
     songs.sort_by(|a, b| b.starred.cmp(&a.starred));
-
-    // One small cover per album, fetched four at a time.
-    let mut ids: Vec<&str> = songs.iter().filter_map(|s| s.cover_art.as_deref()).collect();
-    ids.sort_unstable();
-    ids.dedup();
-    let fetched: Vec<(String, (Option<String>, Option<String>))> = std::thread::scope(|scope| {
-        let chunks: Vec<_> = ids.chunks(ids.len().div_ceil(4).max(1)).collect();
-        let handles: Vec<_> = chunks
-            .into_iter()
-            .map(|chunk| {
-                scope.spawn(move || {
-                    chunk
-                        .iter()
-                        .map(|id| {
-                            let path = covers::get(client, id, 128).ok();
-                            let url = path.as_ref().map(|p| covers::file_url(p));
-                            // Rows show it at 40 px with 6 px corners.
-                            let thumb = path
-                                .and_then(|p| covers::rounded_thumb(&p, 80, 12.0).ok())
-                                .map(|p| covers::file_url(&p));
-                            (id.to_string(), (url, thumb))
-                        })
-                        .collect::<Vec<_>>()
-                })
-            })
-            .collect();
-        handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
-    });
-    let lookup = |s: &Song| {
-        let id = s.cover_art.as_deref()?;
-        fetched.iter().find(|(c, _)| c == id).map(|(_, urls)| urls.clone())
-    };
-    let cover_of = |s: &Song| lookup(s).and_then(|(url, _)| url);
-    let thumb_of = |s: &Song| lookup(s).and_then(|(_, thumb)| thumb);
-
     // The page takes its colors from the most recently liked song.
-    let pal = songs
-        .first()
-        .and_then(|s| s.cover_art.as_deref())
-        .and_then(|id| covers::get(client, id, 128).ok())
+    let pal = songs.first().and_then(|s| s.cover_art.as_deref()).map(|id| cover_palette(client, id));
+    mixed_page(LIKED, "liked", "Liked Songs", "", songs, true, None, pal.unwrap_or_default())
+}
+
+fn load_playlist(client: &Client, id: &str) -> Result<(String, palette::Palette, Shown), String> {
+    let playlist = client.playlist(id)?;
+    let (cover, pal) = match playlist.cover_art.as_deref().map(|c| covers::get(client, c, 1000)) {
+        Some(Ok(path)) => {
+            let pal = std::fs::read(&path).map(|b| palette::from_image(&b)).unwrap_or_default();
+            (Some(covers::file_url(&path)), pal)
+        }
+        _ => (None, palette::Palette::default()),
+    };
+    mixed_page(&playlist.id, "playlist", &playlist.name, &playlist.owner, playlist.entry, false, cover, pal)
+}
+
+fn cover_palette(client: &Client, cover_id: &str) -> palette::Palette {
+    covers::get(client, cover_id, 128)
+        .ok()
         .and_then(|p| std::fs::read(p).ok())
         .map(|b| palette::from_image(&b))
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
 
+/// A page of songs from different albums (liked songs, a playlist). Covers
+/// are not fetched here: rows ask for theirs as they show (`cover_url`), and
+/// the player bar's cover is fetched when its song starts.
+#[allow(clippy::too_many_arguments)]
+fn mixed_page(
+    id: &str,
+    kind: &str,
+    name: &str,
+    owner: &str,
+    songs: Vec<Song>,
+    show_added: bool,
+    cover: Option<String>,
+    pal: palette::Palette,
+) -> Result<(String, palette::Palette, Shown), String> {
+    let big_cover = |s: &Song| s.cover_art.as_deref().map(|c| covers::file_url(&covers::path(c, 128)));
     let tracks: Vec<_> = songs
         .iter()
         .map(|s| {
             json!({
                 "id": s.id, "title": s.title, "artist": s.artist,
-                "album": s.album, "albumId": s.album_id, "cover": cover_of(s), "thumb": thumb_of(s),
+                "album": s.album, "albumId": s.album_id, "coverId": s.cover_art,
                 "duration": s.duration, "format": s.suffix.as_deref().map(str::to_uppercase),
-                "starred": true, "added": s.starred,
+                "starred": s.starred.is_some(),
+                "added": if show_added { s.starred.clone() } else { None },
             })
         })
         .collect();
     let duration: i32 = songs.iter().map(|s| s.duration).sum();
     let json = json!({
-        "kind": LIKED, "id": LIKED, "name": "Liked Songs",
+        "kind": kind, "id": id, "name": name, "owner": owner, "cover": cover,
         "duration": duration, "tracks": tracks,
     });
     let entries = songs
@@ -801,8 +936,8 @@ fn load_liked(client: &Client) -> Result<(String, palette::Palette, Shown), Stri
             song: song.clone(),
             album_id: song.album_id.clone().unwrap_or_default(),
             album_name: song.album.clone(),
-            cover: cover_of(song),
+            cover: big_cover(song),
         })
         .collect();
-    Ok((json.to_string(), pal, Shown { id: LIKED.to_string(), entries }))
+    Ok((json.to_string(), pal, Shown { id: id.to_string(), entries }))
 }

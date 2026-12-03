@@ -22,7 +22,8 @@ Window {
     // blur the desktop would show through sharp.
     readonly property bool translucent: false
 
-    readonly property var albums: JSON.parse(Backend.albumsJson)
+    // Playlists, liked albums and liked artists, newest first.
+    readonly property var library: JSON.parse(Backend.libraryJson)
     readonly property var album: JSON.parse(Backend.albumJson)
     readonly property int sidebarWidth: Math.max(280, Math.min(340, width * 0.23))
     // Ctrl+L switches the layout: "classic" (bars to the edges) or
@@ -136,7 +137,7 @@ Window {
             function onAlbumJsonChanged() {
                 page.opacity = 0;
                 page.scrollTo(0);
-                Qt.callLater(() => page.liked ? enter.restart() : enterDelay.restart());
+                Qt.callLater(() => page.coverReady ? enter.restart() : enterDelay.restart());
             }
         }
         Connections {
@@ -190,11 +191,16 @@ Window {
             coverColors: window.coverColors
             tintSource: window.panelTint
             blurSource: sharedBlur
-            albums: window.albums
+            items: window.library
             currentId: window.album?.id ?? ""
-            view: page.liked ? "liked" : "album"
+            view: page.liked ? "liked" : "page"
             accent: Backend.accent
-            onAlbumClicked: id => Backend.openAlbum(id)
+            onItemClicked: (kind, id) => {
+                if (kind === "album")
+                    Backend.openAlbum(id);
+                else if (kind === "playlist")
+                    Backend.openPlaylist(id);
+            }
             onNavigate: target => {
                 if (target === "liked")
                     Backend.openLiked();
