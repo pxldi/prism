@@ -1,6 +1,6 @@
-# Working on glaze
+# Working on prism
 
-glaze is a desktop music player for Subsonic servers, in the style of
+prism is a desktop music player for Subsonic servers, in the style of
 Spotify, with a "liquid glass" look. It targets Linux only, on KDE Plasma
 (Wayland). The owner's server is Aurral; any OpenSubsonic server should work.
 
