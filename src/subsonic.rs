@@ -65,6 +65,35 @@ pub struct ArtistAlbum {
     pub release_types: Vec<String>,
 }
 
+/// An album in search results.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FoundAlbum {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub artist: String,
+    pub year: Option<i32>,
+    pub cover_art: Option<String>,
+    #[serde(default)]
+    pub release_types: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FoundArtist {
+    pub id: String,
+    pub name: String,
+    pub cover_art: Option<String>,
+}
+
+#[derive(Debug, Default)]
+pub struct Found {
+    pub artists: Vec<FoundArtist>,
+    pub albums: Vec<FoundAlbum>,
+    pub songs: Vec<Song>,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Artist {
@@ -280,6 +309,19 @@ impl Client {
         let text = text.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'");
         let text = text.trim().trim_end_matches("Read more on Last.fm").trim().to_string();
         (!text.is_empty()).then_some(text)
+    }
+
+    pub fn search(&self, query: &str) -> Result<Found, String> {
+        let v = self.call(
+            "search3",
+            &[("query", query), ("artistCount", "10"), ("albumCount", "12"), ("songCount", "20")],
+        )?;
+        let list = |key: &str| v.pointer(&format!("/searchResult3/{key}")).cloned().unwrap_or(Value::Array(vec![]));
+        Ok(Found {
+            artists: serde_json::from_value(list("artist")).map_err(|e| format!("search3 artists: {e}"))?,
+            albums: serde_json::from_value(list("album")).map_err(|e| format!("search3 albums: {e}"))?,
+            songs: serde_json::from_value(list("song")).map_err(|e| format!("search3 songs: {e}"))?,
+        })
     }
 
     pub fn playlists(&self) -> Result<Vec<Playlist>, String> {

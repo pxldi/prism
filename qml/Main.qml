@@ -26,7 +26,7 @@ Window {
     readonly property var library: JSON.parse(Backend.libraryJson)
     readonly property var album: JSON.parse(Backend.albumJson)
     readonly property int sidebarWidth: Math.max(280, Math.min(340, width * 0.23))
-    // Ctrl+L switches the layout: "classic" (bars to the edges) or
+    // Ctrl+Shift+L switches the layout: "classic" (bars to the edges) or
     // "floating" (islands with margins, capsule player).
     property string look: Backend.look
     readonly property bool floating: look !== "classic"
@@ -45,6 +45,25 @@ Window {
     readonly property real panelRadius: floating ? 26 - 10 : Theme.radius
     readonly property int playerHeight: floating ? 68 : 92
     readonly property int playerBottom: floating ? 16 : Theme.gap
+    // What the main area shows: "page" (album, playlist, liked, artist) or
+    // "search".
+    property string view: "page"
+    function openPage(kind, id) {
+        view = "page";
+        if (kind === "album")
+            Backend.openAlbum(id);
+        else if (kind === "playlist")
+            Backend.openPlaylist(id);
+        else if (kind === "artist")
+            Backend.openArtist(id);
+        else if (kind === "liked")
+            Backend.openLiked();
+    }
+    function openSearch() {
+        view = "search";
+        Qt.callLater(search.focusField);
+    }
+
     // The queue panel on the right; the page makes room for it.
     property bool queueOpen: false
     readonly property int queueWidth: 340
@@ -100,6 +119,7 @@ Window {
                 width: parent.width - x - (window.floating ? 0 : Theme.gap)
                        - (window.queueWidth + window.margin) * window.queueShown
                 height: parent.height
+                visible: window.view === "page"
                 album: window.album
                 accent: Backend.accent
                 bottomInset: window.playerHeight + window.playerBottom + (window.floating ? 24 : 0)
@@ -124,6 +144,21 @@ Window {
                     maskSpreadAtMin: 1.0
                 }
             }
+
+            SearchPage {
+                id: search
+                x: page.x
+                width: page.width
+                height: window.height
+                visible: window.view === "search"
+                topInset: window.margin + 6
+                bottomInset: window.playerHeight + window.playerBottom + (window.floating ? 24 : 0)
+                library: window.library
+                accent: Backend.accent
+                onOpenArtist: id => window.openPage("artist", id)
+                onOpenAlbum: id => window.openPage("album", id)
+                onOpenPlaylist: id => window.openPage("playlist", id)
+            }
         }
 
         // Wheel input for the page. On its own item over the page, since a
@@ -132,14 +167,17 @@ Window {
             x: page.x
             width: page.width
             height: page.height
+            visible: window.view === "page"
             SmoothScroll { id: pageScroll; flickable: page }
         }
+
 
         // A new page appears at once, with a short fade: switching pages
         // has to feel snappy. Covers fade in by themselves when they arrive.
         Connections {
             target: Backend
             function onAlbumJsonChanged() {
+                window.view = "page";
                 page.opacity = 0;
                 topBar.resetForNewPage();
                 page.scrollTo(0);
@@ -185,25 +223,22 @@ Window {
             blurSource: sharedBlur
             items: window.library
             currentId: window.album?.id ?? ""
-            view: page.liked ? "liked" : "page"
+            view: window.view === "search" ? "search" : (page.liked ? "liked" : "page")
             accent: Backend.accent
-            onItemClicked: (kind, id) => {
-                if (kind === "album")
-                    Backend.openAlbum(id);
-                else if (kind === "playlist")
-                    Backend.openPlaylist(id);
-                else if (kind === "artist")
-                    Backend.openArtist(id);
-            }
+            onItemClicked: (kind, id) => window.openPage(kind, id)
             onNavigate: target => {
                 if (target === "liked")
-                    Backend.openLiked();
+                    window.openPage("liked", "");
+                else if (target === "search")
+                    window.openSearch();
             }
         }
 
         TopBar {
             id: topBar
             anchors.fill: parent
+            enabled: window.view === "page"
+            opacity: enabled ? 1 : 0
             backdrop: scene
             tintSource: window.panelTint
             blurSource: sharedBlur
@@ -270,7 +305,7 @@ Window {
         }
 
         ScrollBar {
-            flickable: page
+            flickable: window.view === "search" ? search.flickable : page
             x: page.x + page.width - width - (window.floating ? window.margin + 4 : 6)
             y: window.margin + topBar.barHeight + 8
             height: window.height - y - window.playerHeight - window.playerBottom - 16
@@ -438,6 +473,11 @@ Window {
 
     Shortcut {
         sequence: "Ctrl+L"
+        onActivated: window.openSearch()
+    }
+
+    Shortcut {
+        sequence: "Ctrl+Shift+L"
         onActivated: {
             const looks = ["classic", "floating"];
             window.look = looks[(looks.indexOf(window.look) + 1) % looks.length];
@@ -536,6 +576,16 @@ Window {
             case 7: s("repeat 3, shuffle on, panel open"); break;
             case 8: if (Backend.shotPath === "") Qt.quit(); break;
             }
+        }
+    }
+
+    // PRISM_SEARCH (tools/shot SEARCH=...): open the search with a query.
+    Timer {
+        interval: 200
+        running: Backend.startSearch !== "" && !Backend.busy && page.opacity === 1
+        onTriggered: {
+            window.openSearch();
+            search.setQuery(Backend.startSearch);
         }
     }
 

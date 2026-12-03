@@ -60,6 +60,7 @@ pub mod qobject {
         #[qproperty(bool, test_rows)]
         #[qproperty(bool, test_queue)]
         #[qproperty(bool, test_switch)]
+        #[qproperty(QString, start_search)]
         #[qproperty(i32, window_width)]
         #[qproperty(i32, window_height)]
         // Playback
@@ -195,6 +196,7 @@ pub struct BackendRust {
     test_rows: bool,
     test_queue: bool,
     test_switch: bool,
+    start_search: QString,
     window_width: i32,
     window_height: i32,
     playing: bool,
@@ -290,6 +292,7 @@ impl Default for BackendRust {
             test_rows: std::env::var_os("PRISM_TEST_ROWS").is_some(),
             test_queue: std::env::var_os("PRISM_TEST_QUEUE").is_some(),
             test_switch: std::env::var_os("PRISM_TEST_SWITCH").is_some(),
+            start_search: QString::from(&std::env::var("PRISM_SEARCH").unwrap_or_default()),
             window_width: 1440,
             window_height: 900,
             playing: false,

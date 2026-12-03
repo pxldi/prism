@@ -328,8 +328,18 @@ ListView {
         width: root.width
         spacing: 0
 
-        Releases { title: qsTr("Albums"); releases: root.artist ? (root.album?.albums ?? []) : [] }
-        Releases { title: qsTr("Singles and EPs"); releases: root.artist ? (root.album?.singles ?? []) : [] }
+        Cards {
+            x: 32; width: root.width - 64; topPadding: 28
+            title: qsTr("Albums")
+            items: root.artist ? root.releaseCards(root.album?.albums) : []
+            onOpened: id => Backend.openAlbum(id)
+        }
+        Cards {
+            x: 32; width: root.width - 64; topPadding: 28
+            title: qsTr("Singles and EPs")
+            items: root.artist ? root.releaseCards(root.album?.singles) : []
+            onOpened: id => Backend.openAlbum(id)
+        }
 
         Column {
             visible: root.artist && !!root.album?.bio
@@ -360,81 +370,8 @@ ListView {
         Item { width: 1; height: root.bottomInset + 32 }
     }
 
-    // A row of release cards with a heading; a card opens its album.
-    component Releases: Column {
-        id: section
-        property string title
-        property var releases: []
-        visible: releases.length > 0
-        x: 32
-        width: root.width - 64
-        topPadding: 28
-        spacing: 14
-
-        Text {
-            text: section.title
-            color: Theme.text
-            font.family: Theme.font
-            font.pixelSize: 22
-            font.weight: Font.Bold
-        }
-        Flow {
-            width: parent.width
-            spacing: 8
-            Repeater {
-                model: section.releases
-                Item {
-                    id: card
-                    required property var modelData
-                    width: 176
-                    height: 236
-                    readonly property bool hovered: cardHover.hovered
-                    HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: Backend.openAlbum(card.modelData.id) }
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: 12
-                        color: card.hovered ? Theme.hover : "transparent"
-                        Behavior on color { ColorAnimation { duration: Theme.fast } }
-                    }
-                    Image {
-                        id: art
-                        x: 8; y: 8
-                        width: 160; height: 160
-                        // Rounded on disk at twice the size, fetched on demand.
-                        source: {
-                            void Backend.coversVersion;
-                            return Backend.coverUrl(card.modelData.coverId ?? "", 320, 16);
-                        }
-                        sourceSize: Qt.size(320, 320)
-                        asynchronous: true
-                        mipmap: true
-                    }
-                    Text {
-                        x: 8
-                        anchors.top: art.bottom
-                        anchors.topMargin: 10
-                        width: 160
-                        text: card.modelData.name
-                        color: Theme.text
-                        font.family: Theme.font
-                        font.pixelSize: 15
-                        font.weight: Font.Medium
-                        elide: Text.ElideRight
-                    }
-                    Text {
-                        x: 8
-                        anchors.top: art.bottom
-                        anchors.topMargin: 32
-                        width: 160
-                        text: [card.modelData.year, card.modelData.type].filter(x => x).join(" • ")
-                        color: Theme.textDim
-                        font.family: Theme.font
-                        font.pixelSize: 13
-                        elide: Text.ElideRight
-                    }
-                }
-            }
-        }
+    function releaseCards(list) {
+        return (list ?? []).map(r => ({ id: r.id, name: r.name, coverId: r.coverId,
+                                        sub: [r.year, r.type].filter(x => x).join(" • ") }));
     }
 }

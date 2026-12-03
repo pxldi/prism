@@ -71,12 +71,12 @@ fn prompt(label: &str, default: Option<&str>) -> Result<String, String> {
 }
 
 /// `prism api <method> [key=value ...]`: prints the server's answer, for
-/// looking at what a server returns. Only `get*` methods, so it cannot
-/// change anything on the server.
+/// looking at what a server returns. Only `get*` and `search*` methods, so
+/// it cannot change anything on the server.
 pub fn api(args: &[String]) -> Result<(), String> {
     let method = args.first().ok_or("usage: prism api <method> [key=value ...]")?;
-    if !method.starts_with("get") {
-        return Err("only get* methods".into());
+    if !method.starts_with("get") && !method.starts_with("search") {
+        return Err("only get* and search* methods".into());
     }
     let pairs: Vec<(String, String)> = args[1..]
         .iter()
