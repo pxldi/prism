@@ -9,7 +9,7 @@ Spotify, with panels of frosted glass over a backdrop drawn from the cover's
 colors.
 
 prism is built for KDE Plasma on Wayland and plays from any OpenSubsonic
-server. It is developed against an Aurral server.
+server. It is developed against [Aurral](https://github.com/lklynet/aurral).
 
 ![Home](docs/screenshots/home.webp)
 
@@ -30,7 +30,7 @@ Changes made in other clients show up when you come back to the window.
 A mic button in the player opens the playing song's lyrics. Synced lines
 light up as they are sung and the page follows them; a click on a line jumps
 there. prism asks your server first and, for songs it has none for,
-[LRCLIB](https://lrclib.net), the way Feishin does. That lookup can be
+[LRCLIB](https://lrclib.net), the way [Feishin](https://github.com/jeffvli/feishin) does. That lookup can be
 turned off in Settings.
 
 ![Synced lyrics](docs/screenshots/lyrics.webp)
@@ -45,7 +45,7 @@ to its artist or album. Plays and "now playing" reach the server with
 `scrobble`, and at startup the saved queue comes back paused where you
 stopped.
 
-![Liked Songs with the queue panel](docs/screenshots/queue.webp)
+![Liked Songs scrolled, with the top bar docked and the queue panel open](docs/screenshots/queue.webp)
 
 ### Playlists
 
@@ -181,6 +181,30 @@ tools/install --pin
 - CI builds in an Arch Linux container and checks rustfmt, clippy, the unit
   tests and that commit subjects follow
   [Conventional Commits](https://www.conventionalcommits.org).
+
+## Thanks and sources
+
+- [Feishin](https://github.com/jeffvli/feishin), the self-hosted player prism
+  grew out of. Its way of finding lyrics, the server first and then LRCLIB,
+  is the model for prism's.
+- [Aurral](https://github.com/lklynet/aurral), the server prism is built and
+  tested against.
+- [LRCLIB](https://lrclib.net), free synced lyrics for songs the server has
+  none for.
+- [OpenSubsonic](https://opensubsonic.netlify.app) and the
+  [Subsonic API](https://www.subsonic.org/pages/api.jsp), which prism speaks.
+- Apple's [Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/liquid-glass),
+  the reference for the player's glass, and Spotify's desktop app, the model
+  for the layout and the scrolling.
+- Built with [Qt](https://www.qt.io), [cxx-qt](https://github.com/KDAB/cxx-qt),
+  [mpv](https://mpv.io) through [libmpv2](https://docs.rs/libmpv2),
+  [KWindowSystem](https://invent.kde.org/frameworks/kwindowsystem),
+  [mpris-server](https://docs.rs/mpris-server), [reqwest](https://docs.rs/reqwest),
+  [keyring-core](https://docs.rs/keyring-core) with
+  [zbus-secret-service-keyring-store](https://docs.rs/zbus-secret-service-keyring-store)
+  and [image](https://docs.rs/image). The icon is rendered with
+  [resvg](https://github.com/linebender/resvg); the text is set in
+  [Noto Sans](https://fonts.google.com/noto/specimen/Noto+Sans).
 
 ## License
 
