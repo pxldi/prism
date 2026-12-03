@@ -49,6 +49,7 @@ pub mod qobject {
         #[qproperty(i32, shot_scroll)]
         #[qproperty(i32, shot_settle)]
         #[qproperty(i32, shot_scroll_from)]
+        #[qproperty(bool, test_scroll)]
         #[qproperty(i32, window_width)]
         #[qproperty(i32, window_height)]
         type Backend = super::BackendRust;
@@ -88,6 +89,7 @@ pub struct BackendRust {
     shot_scroll: i32,
     shot_settle: i32,
     shot_scroll_from: i32,
+    test_scroll: bool,
     window_width: i32,
     window_height: i32,
     client: Option<Arc<Client>>,
@@ -114,6 +116,7 @@ impl Default for BackendRust {
             shot_scroll: 0,
             shot_settle: 400,
             shot_scroll_from: -1,
+            test_scroll: std::env::var_os("PRISM_TEST_SCROLL").is_some(),
             window_width: 1440,
             window_height: 900,
             client: None,

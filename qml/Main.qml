@@ -100,7 +100,7 @@ Window {
                 interactive: false
                 clip: true
 
-                SmoothScroll { flickable: page }
+                SmoothScroll { id: pageScroll; flickable: page }
 
                 // Content fades out in the gaps above the top bar and below the
                 // player bar, where it would otherwise show unblurred.
@@ -403,6 +403,29 @@ Window {
             const looks = ["classic", "floating"];
             window.look = looks[(looks.indexOf(window.look) + 1) % looks.length];
         }
+    }
+
+    // PRISM_TEST_SCROLL: send eight quick wheel notches down, log the
+    // scroll position every frame, quit. Used to check scrolling for jumps.
+    Timer {
+        id: scrollTest
+        property int sent: 0
+        interval: 60
+        repeat: true
+        running: Backend.testScroll && !Backend.busy && albumPage.opacity === 1
+        onTriggered: {
+            if (sent < 8) {
+                pageScroll.notch(-120);
+                sent++;
+            } else if (!pageScroll.tracking) {
+                stop();
+                Qt.quit();
+            }
+        }
+    }
+    FrameAnimation {
+        running: scrollTest.running
+        onTriggered: console.log("scrolltest", (elapsedTime * 1000).toFixed(1), page.contentY.toFixed(2))
     }
 
     // tools/shot: wait until loading is done, then save a frame and quit.
