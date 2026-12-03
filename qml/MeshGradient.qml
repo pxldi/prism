@@ -1,10 +1,9 @@
 import QtQuick
-import QtQuick.Shapes
 
 // Soft blobs in the cover's colors that drift on Lissajous paths. One phase
-// drives all of them, so the loop is seamless. Each blob is a radial
-// gradient, which needs no blur pass.
-Item {
+// drives all of them, so the loop is seamless. The shader (shaders/mesh.frag)
+// composes and dithers them in float, so the large gradients do not band.
+ShaderEffect {
     id: root
 
     property var colors: []
@@ -12,18 +11,8 @@ Item {
     // Off while hidden or while the window is inactive: every frame also
     // redraws the glass panels.
     property bool active: true
-
-    // A wash of the main color under the blobs, so no dark gaps open up
-    // between them and they read as one gradient, not as separate spots.
-    Rectangle {
-        anchors.fill: parent
-        color: Qt.alpha(wash.color, 0.22)
-        QtObject {
-            id: wash
-            property color color: root.colors[0] ?? root.fallback
-            Behavior on color { ColorAnimation { duration: Theme.slow * 2 } }
-        }
-    }
+    // Darkening towards the bottom, see shaders/mesh.frag.
+    property real shade: 0
 
     property real phase: 0
     NumberAnimation on phase {
@@ -34,44 +23,48 @@ Item {
         running: root.active
     }
 
-    Repeater {
-        // Center (fraction of the item), drift amplitude, frequency, size.
-        model: [
-            { cx: 0.28, cy: 0.15, ax: 0.10, ay: 0.06, fx: 1, fy: 2, p: 0.0, size: 1.00 },
-            { cx: 0.80, cy: 0.20, ax: 0.08, ay: 0.08, fx: 2, fy: 1, p: 1.7, size: 0.90 },
-            { cx: 0.55, cy: 0.55, ax: 0.14, ay: 0.06, fx: 1, fy: 1, p: 3.1, size: 0.95 },
-            { cx: 0.10, cy: 0.75, ax: 0.06, ay: 0.10, fx: 1, fy: 2, p: 4.4, size: 0.85 },
-            { cx: 0.90, cy: 0.85, ax: 0.07, ay: 0.06, fx: 2, fy: 1, p: 5.5, size: 0.85 },
-        ]
-
-        Shape {
-            id: blob
-            required property var modelData
-            required property int index
-
-            property color color: root.colors[index] ?? root.fallback
-            Behavior on color { ColorAnimation { duration: Theme.slow * 2; easing.type: Easing.InOutQuad } }
-
-            // Large enough that neighbors overlap well past their midpoints.
-            readonly property real d: Math.max(root.width, root.height) * 1.15 * modelData.size
-            width: d
-            height: d
-            x: root.width * (modelData.cx + modelData.ax * Math.sin(root.phase * modelData.fx + modelData.p)) - d / 2
-            y: root.height * (modelData.cy + modelData.ay * Math.cos(root.phase * modelData.fy + modelData.p)) - d / 2
-            preferredRendererType: Shape.CurveRenderer
-
-            ShapePath {
-                strokeWidth: -1
-                fillGradient: RadialGradient {
-                    centerX: blob.d / 2; centerY: blob.d / 2; centerRadius: blob.d / 2
-                    focalX: blob.d / 2; focalY: blob.d / 2
-                    GradientStop { position: 0.0; color: Qt.alpha(blob.color, 0.5) }
-                    GradientStop { position: 0.35; color: Qt.alpha(blob.color, 0.36) }
-                    GradientStop { position: 0.7; color: Qt.alpha(blob.color, 0.12) }
-                    GradientStop { position: 1.0; color: Qt.alpha(blob.color, 0.0) }
-                }
-                PathRectangle { width: blob.d; height: blob.d }
-            }
-        }
+    // Center (fraction of the item), drift amplitude, frequency, size.
+    readonly property var paths: [
+        { cx: 0.28, cy: 0.15, ax: 0.10, ay: 0.06, fx: 1, fy: 2, p: 0.0, size: 1.00 },
+        { cx: 0.80, cy: 0.20, ax: 0.08, ay: 0.08, fx: 2, fy: 1, p: 1.7, size: 0.90 },
+        { cx: 0.55, cy: 0.55, ax: 0.14, ay: 0.06, fx: 1, fy: 1, p: 3.1, size: 0.95 },
+        { cx: 0.10, cy: 0.75, ax: 0.06, ay: 0.10, fx: 1, fy: 2, p: 4.4, size: 0.85 },
+        { cx: 0.90, cy: 0.85, ax: 0.07, ay: 0.06, fx: 2, fy: 1, p: 5.5, size: 0.85 },
+    ]
+    function blob(i) {
+        const b = paths[i];
+        // Large enough that neighbors overlap well past their midpoints.
+        const r = Math.max(width, height) * 0.58 * b.size;
+        return Qt.vector4d(width * (b.cx + b.ax * Math.sin(phase * b.fx + b.p)),
+                           height * (b.cy + b.ay * Math.cos(phase * b.fy + b.p)),
+                           r, 0.5);
     }
+
+    // Colors animate on a change of album.
+    component Tween: QtObject {
+        property color value
+        Behavior on value { ColorAnimation { duration: Theme.slow * 2; easing.type: Easing.InOutQuad } }
+    }
+    Tween { id: t0; value: root.colors[0] ?? root.fallback }
+    Tween { id: t1; value: root.colors[1] ?? root.fallback }
+    Tween { id: t2; value: root.colors[2] ?? root.fallback }
+    Tween { id: t3; value: root.colors[3] ?? root.fallback }
+    Tween { id: t4; value: root.colors[4] ?? root.fallback }
+
+    // A wash of the main color under the blobs, so no dark gaps open up
+    // between them and they read as one gradient.
+    property vector4d wash: Qt.vector4d(t0.value.r, t0.value.g, t0.value.b, 0.22)
+    property color color0: t0.value
+    property color color1: t1.value
+    property color color2: t2.value
+    property color color3: t3.value
+    property color color4: t4.value
+    property vector4d blob0: blob(0)
+    property vector4d blob1: blob(1)
+    property vector4d blob2: blob(2)
+    property vector4d blob3: blob(3)
+    property vector4d blob4: blob(4)
+    property size size: Qt.size(width, height)
+
+    fragmentShader: "qrc:/qt/qml/dev/pxldi/prism/shaders/mesh.frag.qsb"
 }

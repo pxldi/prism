@@ -167,6 +167,7 @@ Window {
 
         TopBar {
             id: topBar
+            anchors.fill: parent
             backdrop: scene
             tintSource: window.panelTint
             edge: window.edge
@@ -175,12 +176,9 @@ Window {
             page: page
             albumPage: albumPage
             title: window.album?.name ?? ""
-            y: window.margin
-            // Collapsed, the capsule is a circle centered on the album's
-            // play button (32 px into the page plus half its size).
-            x: page.x + 32 + albumPage.playSize / 2 - height / 2
-            fullWidth: windowButtons.x - 12 - x
-            dockCenterY: window.margin + height / 2
+            buttonCenterX: page.x + 32 + albumPage.playSize / 2
+            dockCenterY: window.margin + barHeight / 2
+            rightEdge: windowButtons.x - 12
         }
 
         WindowButtons {
@@ -190,7 +188,7 @@ Window {
             accent: Backend.accent
             coverColors: window.coverColors
             x: window.width - width - window.margin - (window.floating ? 6 : 0)
-            y: window.margin + (topBar.height - height) / 2
+            y: window.margin + (topBar.barHeight - height) / 2
             maximized: window.maximized
             onMinimize: window.showMinimized()
             onToggleMaximize: window.toggleMaximized()
@@ -216,9 +214,18 @@ Window {
         ScrollBar {
             flickable: page
             x: page.x + page.width - width - (window.floating ? window.margin + 4 : 6)
-            y: topBar.y + topBar.height + 8
+            y: window.margin + topBar.barHeight + 8
             height: window.height - y - window.playerHeight - window.playerBottom - 16
             accent: Backend.accent
+        }
+
+        // Dithering against banding in the backdrop's gradients. On top of
+        // everything; it takes no input.
+        ShaderEffect {
+            anchors.fill: parent
+            property size size: Qt.size(width, height)
+            property real amount: 2.0
+            fragmentShader: "qrc:/qt/qml/dev/pxldi/prism/shaders/dither.frag.qsb"
         }
 
         // Connection errors and the first load.
@@ -271,8 +278,8 @@ Window {
             height: parent.height - (window.floating ? 0 : Theme.gap)
             gradient: Gradient {
                 // Nothing shows in the gap above the top bar once it is out.
-                GradientStop { position: 0.0; color: topBar.visible ? "transparent" : "white" }
-                GradientStop { position: window.margin / gapMask.height; color: topBar.visible ? "transparent" : "white" }
+                GradientStop { position: 0.0; color: topBar.past ? "transparent" : "white" }
+                GradientStop { position: window.margin / gapMask.height; color: topBar.past ? "transparent" : "white" }
                 GradientStop { position: (window.margin + 30) / gapMask.height; color: "white" }
                 // Scroll edge effect: in the floating layout the page fades
                 // out behind the capsule player instead of ending at a bar.
@@ -344,8 +351,23 @@ Window {
         interval: Backend.shotDelay
         running: Backend.shotPath !== "" && !Backend.busy
         onTriggered: {
+            // FROM: scroll there first and let things settle, then jump to
+            // SCROLL, to catch a transition in the other direction.
+            if (Backend.shotScrollFrom >= 0) {
+                page.contentY = Math.min(Backend.shotScrollFrom, page.contentHeight - page.height);
+                shotJump.start();
+                return;
+            }
             if (Backend.shotScroll > 0)
                 page.contentY = Math.min(Backend.shotScroll, page.contentHeight - page.height);
+            shotGrab.start();
+        }
+    }
+    Timer {
+        id: shotJump
+        interval: 900
+        onTriggered: {
+            page.contentY = Math.min(Backend.shotScroll, page.contentHeight - page.height);
             shotGrab.start();
         }
     }

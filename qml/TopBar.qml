@@ -1,40 +1,55 @@
 import QtQuick
 
-// Sticky top bar that grows out of the album's play button.
+// Sticky top bar that grows out of the album's play button and turns back
+// into it.
 //
-// One value, `dock`, drives the whole morph: the capsule's width, the title,
-// and the cross-fade between the album's button and the bar's. It follows the
-// scroll position through one eased animation that retargets mid-way, so fast
-// scrolling in either direction cannot pull the parts apart.
-GlassPanel {
+// One value, `dock`, drives the morph and follows the scroll position
+// through an eased animation that retargets mid-way. The bar's button is a
+// separate item from the glass capsule: docked, it sits in the bar; leaving,
+// the capsule rolls up into a circle while the button travels to wherever
+// the album's button is on the page right now and grows to its size. At
+// dock = 0 both buttons match and the album's takes over.
+//
+// The item fills the window; its children use window coordinates.
+Item {
     id: root
 
+    required property Item backdrop
     required property Flickable page
     required property Item albumPage
+    property Item tintSource: null
+    property string edge: "plain"
+    property color accent: "#788cff"
+    property var coverColors: []
     property string title
-    property real fullWidth
+    // Center of the album's play button on the x axis, in window coordinates.
+    property real buttonCenterX
     // Window y of the bar's center, where the album's button docks.
     property real dockCenterY
+    // Right edge the capsule unrolls to.
+    property real rightEdge
 
+    readonly property real barHeight: 60
     readonly property real button: 44
-    // Scroll offset at which the album's play button sits exactly on the
-    // bar's button.
     readonly property real dockAt: albumPage.playCenterY - dockCenterY
     readonly property bool past: page.contentY >= dockAt && page.contentHeight > page.height
 
     property real dock: past ? 1 : 0
-    Behavior on dock { NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
+    Behavior on dock { NumberAnimation { duration: 440; easing.type: Easing.OutCubic } }
 
-    height: 60
-    width: height + Math.max(0, fullWidth - height) * dock
-    radius: height / 2
-    // While docked the bar is fully there. Leaving, it fades as it shrinks,
-    // so a fast scroll back never leaves a circle stranded at the top.
-    opacity: past ? 1 : dock
-    visible: opacity > 0.002
+    readonly property bool shown: past || dock > 0.001
 
-    // The album's button shrinks to the bar button's size on the last 90 px
-    // before it docks, then hands over.
+    // Where the album's button is now, and how big.
+    readonly property real albumY: page.y + albumPage.playCenterY - page.contentY
+    readonly property real albumSize: albumPage.playSize * albumPage.playScale
+    // The bar's button: at the bar when docked, on the album's button when
+    // not. Above the bar (scrolled past fast) it simply stays at the bar.
+    readonly property real buttonY: albumY > dockCenterY
+        ? dockCenterY + (albumY - dockCenterY) * (1 - dock) : dockCenterY
+    readonly property real buttonSize: button + (albumSize - button) * (1 - dock)
+
+    visible: shown
+
     Binding {
         target: root.albumPage
         property: "playScale"
@@ -46,16 +61,35 @@ GlassPanel {
     Binding {
         target: root.albumPage
         property: "playOpacity"
-        value: root.past ? 0 : 1 - root.dock
+        value: root.shown ? 0 : 1
+    }
+
+    GlassPanel {
+        id: capsule
+        backdrop: root.backdrop
+        tintSource: root.tintSource
+        edge: root.edge
+        accent: root.accent
+        coverColors: root.coverColors
+        // Rolled up, the glass circle shrinks onto the button, so only the
+        // button is left when it lands on the page.
+        readonly property real shrink: 0.74 + 0.26 * Math.min(1, root.dock * 1.6)
+        x: root.buttonCenterX - height / 2
+        y: root.buttonY - height / 2
+        height: root.barHeight * shrink
+        width: height + Math.max(0, root.rightEdge - x - height) * root.dock
+        radius: height / 2
+        opacity: Math.min(1, root.dock * 2.5)
     }
 
     IconButton {
         id: barPlay
-        x: (root.height - width) / 2
-        anchors.verticalCenter: parent.verticalCenter
-        width: root.button; height: root.button
+        width: root.buttonSize
+        height: root.buttonSize
+        x: root.buttonCenterX - width / 2
+        y: root.buttonY - height / 2
         icon: Icons.play
-        iconSize: 20
+        iconSize: 26 * root.buttonSize / root.albumPage.playSize
         color: "#0b0b10"
         hoverColor: "#0b0b10"
         background: root.accent
@@ -65,11 +99,9 @@ GlassPanel {
     Text {
         id: barTitle
         readonly property real shown: Math.max(0, Math.min(1, (root.dock - 0.35) / 0.65))
-        anchors.left: barPlay.right
-        anchors.leftMargin: 14
-        anchors.right: parent.right
-        anchors.rightMargin: 20
-        anchors.verticalCenter: parent.verticalCenter
+        x: barPlay.x + barPlay.width + 14 - 10 * (1 - shown)
+        width: Math.max(0, capsule.x + capsule.width - 20 - x)
+        anchors.verticalCenter: barPlay.verticalCenter
         text: root.title
         color: Theme.text
         font.family: Theme.font
@@ -77,6 +109,5 @@ GlassPanel {
         font.weight: Font.Bold
         elide: Text.ElideRight
         opacity: shown
-        transform: Translate { x: -10 * (1 - barTitle.shown) }
     }
 }

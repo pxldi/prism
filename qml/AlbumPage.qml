@@ -51,17 +51,7 @@ Column {
             width: 232
             height: 232
 
-            // Two shadows: a wide glow in the album's color, and a tight dark
-            // one that keeps the cover's edge crisp.
-            RectangularShadow {
-                anchors.fill: cover
-                offset.y: 26
-                blur: 70
-                spread: 2
-                radius: 12
-                color: Qt.alpha(root.accent, 0.32)
-                Behavior on color { ColorAnimation { duration: Theme.slow } }
-            }
+            // Tight, so it stays inside the page's clip on the left.
             RectangularShadow {
                 anchors.fill: cover
                 offset.y: 12
@@ -165,7 +155,6 @@ Column {
                 width: root.playSize; height: root.playSize
                 scale: root.playScale
                 opacity: root.playOpacity
-                glow: Qt.alpha(root.accent, 0.5)
                 icon: Icons.play
                 iconSize: 26
                 color: "#0b0b10"

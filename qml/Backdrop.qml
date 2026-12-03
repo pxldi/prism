@@ -62,6 +62,7 @@ Item {
         opacity: root.style === "mesh" ? 1 : (root.soft ? 0.5 : 0)
         visible: opacity > 0
         active: visible && root.animate
+        shade: 1
         Behavior on opacity { NumberAnimation { duration: Theme.slow } }
     }
 
@@ -148,10 +149,11 @@ Item {
         }
     }
 
-    // Darkens towards the bottom so the track list stays readable.
+    // Darkens towards the bottom so the track list stays readable. The mesh
+    // does this itself, in its shader.
     Rectangle {
         anchors.fill: parent
-        opacity: root.full || root.style === "mesh" ? 1 : 0
+        opacity: root.full ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: Theme.slow } }
         gradient: Gradient {
