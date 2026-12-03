@@ -786,6 +786,54 @@ Window {
         onActivated: Backend.previous()
     }
 
+    // More keys, close to Spotify's; Settings lists them all.
+    Shortcut {
+        sequence: "Ctrl+Up"
+        onActivated: Backend.setOutputVolume(Math.min(1, Backend.volume + 0.05))
+    }
+    Shortcut {
+        sequence: "Ctrl+Down"
+        onActivated: Backend.setOutputVolume(Math.max(0, Backend.volume - 0.05))
+    }
+    Shortcut {
+        sequence: "Shift+Right"
+        enabled: Backend.duration > 0
+        onActivated: Backend.seek(Math.min(1, (Backend.position + 5) / Backend.duration))
+    }
+    Shortcut {
+        sequence: "Shift+Left"
+        enabled: Backend.duration > 0
+        onActivated: Backend.seek(Math.max(0, (Backend.position - 5) / Backend.duration))
+    }
+    Shortcut {
+        sequence: "Alt+Shift+B"
+        onActivated: {
+            const id = JSON.parse(Backend.nowJson)?.id;
+            if (id)
+                Backend.toggleStar(id);
+        }
+    }
+    Shortcut {
+        sequence: "Ctrl+S"
+        onActivated: Backend.toggleShuffle()
+    }
+    Shortcut {
+        sequence: "Ctrl+R"
+        onActivated: Backend.cycleRepeat()
+    }
+    Shortcut {
+        sequence: "Alt+Shift+Q"
+        onActivated: window.queueOpen = !window.queueOpen
+    }
+    Shortcut {
+        sequence: "Alt+Shift+L"
+        onActivated: window.toggleLyrics()
+    }
+    Shortcut {
+        sequence: "Ctrl+,"
+        onActivated: window.view === "settings" ? window.back() : window.openSettings()
+    }
+
     // Back and forward: the keyboard keys, Alt+arrows, and the mouse's side
     // buttons anywhere in the window.
     // StandardKey.Back is Alt+Left on Plasma; naming both would register
@@ -1167,8 +1215,10 @@ Window {
                 if (Backend.shotMenu === "sub")
                     Qt.callLater(() => { menu.subOpen = true; menu.subY = 470 + 4 * 38 + 9; });
             }
-            if (Backend.shotScroll > 0 && window.view === "home")
-                home.flickable.contentY = Math.min(Backend.shotScroll, home.flickable.contentHeight - home.flickable.height);
+            if (Backend.shotScroll > 0 && (window.view === "home" || window.view === "settings")) {
+                const f = window.view === "home" ? home.flickable : settingsPage.flickable;
+                f.contentY = Math.min(Backend.shotScroll, f.contentHeight - f.height);
+            }
             else if (Backend.shotScroll > 0)
                 page.scrollTo(Backend.shotScroll);
             shotGrab.start();

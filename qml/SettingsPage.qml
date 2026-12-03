@@ -177,6 +177,45 @@ Item {
                                          : qsTr("Needs KWin's Blur effect, which is off.")
             }
 
+            Heading { text: qsTr("Keyboard") }
+            Repeater {
+                model: [
+                    ["Space", qsTr("Play or pause")],
+                    ["Ctrl+→  /  Ctrl+←", qsTr("Next or previous song")],
+                    ["Shift+→  /  Shift+←", qsTr("5 seconds ahead or back")],
+                    ["Ctrl+↑  /  Ctrl+↓", qsTr("Volume up or down")],
+                    ["Alt+Shift+B", qsTr("Like the playing song")],
+                    ["Ctrl+S  /  Ctrl+R", qsTr("Shuffle, repeat")],
+                    ["Alt+Shift+Q", qsTr("Queue")],
+                    ["Alt+Shift+L", qsTr("Lyrics")],
+                    ["Ctrl+L", qsTr("Search")],
+                    ["Alt+←  /  Alt+→", qsTr("Back, forward")],
+                    ["Ctrl+,", qsTr("Settings")],
+                ]
+                Item {
+                    required property var modelData
+                    x: 32
+                    width: column.width - 64
+                    height: 30
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: parent.modelData[1]
+                        color: Theme.textDim
+                        font.family: Theme.font
+                        font.pixelSize: 14
+                    }
+                    Text {
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: parent.modelData[0]
+                        color: Theme.text
+                        font.family: Theme.font
+                        font.pixelSize: 13
+                        font.weight: Font.Medium
+                    }
+                }
+            }
+
             Item { width: 1; height: root.bottomInset + 32 }
         }
     }
