@@ -20,7 +20,8 @@
 #   PILL=classic     the player's glass before liquid glass
 #   BLUR=1           translucent window (the shot cannot show KWin's blur)
 #   ACCOUNT=demo     log in with the login stored by PRISM_ACCOUNT=demo prism login
-#   START=liked      open the liked songs instead (or START=playlist, artist, home)
+#   START=liked      open the liked songs instead (or START=playlist, artist, home,
+#                    settings)
 #   FROM=<px>        scroll here first, settle, then jump to SCROLL
 #   SETTLE=400       ms between scrolling and the shot (catch an animation midway)
 #   DELAY=1500       ms to wait after loading finished (lets animations settle)
