@@ -1,6 +1,8 @@
 import QtQuick
+import dev.pxldi.prism
 
-// Navigation on top, the album library below.
+// Navigation on top, the library below: playlists, liked albums and liked
+// artists, newest first, filterable by kind.
 Item {
     id: root
 
@@ -13,13 +15,16 @@ Item {
     // Concentric corners: an item inset by `inset` gets the panel's radius
     // minus the inset.
     readonly property real itemRadius: Math.max(6, radius - 8)
-    property var albums: []
+    property var items: []
+    // "" shows everything; otherwise "playlist", "album" or "artist".
+    property string filter: ""
+    readonly property var shown: filter === "" ? items : items.filter(i => i.kind === filter)
     // The page on screen: "album" or "liked"; highlights the nav entry.
     property string view: "album"
     signal navigate(string target)
     property string currentId
     property color accent
-    signal albumClicked(string id)
+    signal itemClicked(string kind, string id)
 
     GlassPanel {
         id: nav
@@ -77,8 +82,7 @@ Item {
             label: qsTr("Your Library")
         }
 
-        // Filter chips. Only albums exist so far; the others are placeholders
-        // for the layout.
+        // Filter chips: one kind at a time; a second click shows all again.
         Row {
             id: chips
             anchors.top: libraryHeader.bottom
@@ -86,12 +90,15 @@ Item {
             x: 16
             spacing: 8
             Repeater {
-                model: [qsTr("Albums"), qsTr("Playlists"), qsTr("Artists")]
+                model: [
+                    { kind: "playlist", label: qsTr("Playlists") },
+                    { kind: "album", label: qsTr("Albums") },
+                    { kind: "artist", label: qsTr("Artists") },
+                ]
                 Rectangle {
                     id: chip
-                    required property string modelData
-                    required property int index
-                    readonly property bool selected: index === 0
+                    required property var modelData
+                    readonly property bool selected: root.filter === modelData.kind
                     width: chipText.implicitWidth + 24
                     height: 30
                     radius: 15
@@ -101,10 +108,11 @@ Item {
                     border.color: selected ? Qt.alpha(root.accent, 0.45) : Qt.rgba(1, 1, 1, 0.08)
                     Behavior on color { ColorAnimation { duration: Theme.fast } }
                     HoverHandler { id: chipHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: root.filter = chip.selected ? "" : chip.modelData.kind }
                     Text {
                         id: chipText
                         anchors.centerIn: parent
-                        text: chip.modelData
+                        text: chip.modelData.label
                         color: chip.selected ? Theme.text : Theme.textDim
                         font.family: Theme.font
                         font.pixelSize: 13
@@ -124,11 +132,10 @@ Item {
             anchors.margins: 8
             clip: true
             spacing: 2
-            model: root.albums
+            model: root.shown
             boundsBehavior: Flickable.StopAtBounds
             interactive: false
-
-            SmoothScroll { flickable: list; step: 90 }
+            reuseItems: true
 
             delegate: Item {
                 id: entry
@@ -136,10 +143,12 @@ Item {
                 width: ListView.view.width
                 height: 64
 
+                readonly property bool artist: modelData.kind === "artist"
                 readonly property bool selected: modelData.id === root.currentId
                 readonly property bool hovered: hover.hovered
 
-                HoverHandler { id: hover }
+                // Artist pages do not exist yet, so artists take no click.
+                HoverHandler { id: hover; cursorShape: entry.artist ? Qt.ArrowCursor : Qt.PointingHandCursor }
 
                 Rectangle {
                     anchors.fill: parent
@@ -156,10 +165,19 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     width: 48; height: 48
 
-                    // Rounded on disk (covers.rs); a plain image is cheap per row.
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: entry.artist ? width / 2 : 6
+                        color: Qt.rgba(1, 1, 1, 0.08)
+                    }
+                    // Rounded on disk (covers.rs), artists as circles; fetched
+                    // when the row first shows.
                     Image {
                         anchors.fill: parent
-                        source: entry.modelData.cover ?? ""
+                        source: {
+                            void Backend.coversVersion;
+                            return Backend.coverUrl(entry.modelData.coverId ?? "", 96, entry.artist ? 48 : 12);
+                        }
                         sourceSize: Qt.size(96, 96)
                         asynchronous: true
                         smooth: true
@@ -187,7 +205,8 @@ Item {
                     }
                     Text {
                         width: parent.width
-                        text: qsTr("Album") + " • " + entry.modelData.artist
+                        text: entry.modelData.by ? entry.modelData.label + " • " + entry.modelData.by
+                                                 : entry.modelData.label
                         color: Theme.textDim
                         font.family: Theme.font
                         font.pixelSize: 13
@@ -197,9 +216,17 @@ Item {
 
                 TapHandler {
                     id: tap
-                    onTapped: root.albumClicked(entry.modelData.id)
+                    enabled: !entry.artist
+                    onTapped: root.itemClicked(entry.modelData.kind, entry.modelData.id)
                 }
             }
+        }
+
+        // Wheel input for the list, on its own item over it: a handler inside
+        // the ListView would sit on its moving content.
+        Item {
+            anchors.fill: list
+            SmoothScroll { flickable: list; step: 90 }
         }
     }
 

@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use mpris_server::{Metadata, PlaybackStatus, Player, Time, TrackId};
+use mpris_server::{LoopStatus, Metadata, PlaybackStatus, Player, Time, TrackId};
 
 #[derive(Debug, Clone, Copy)]
 pub enum Command {
@@ -23,6 +23,9 @@ pub enum Command {
     SeekTo(f64),
     /// 0.0 to 1.0
     Volume(f64),
+    Shuffle(bool),
+    /// "off", "all" or "one"
+    Repeat(&'static str),
 }
 
 #[derive(Debug, Clone)]
@@ -33,6 +36,9 @@ pub enum Update {
     Position(f64),
     Seeked(f64),
     Volume(f64),
+    Shuffle(bool),
+    /// "off", "all" or "one"
+    Repeat(String),
 }
 
 pub struct Mpris {
@@ -104,6 +110,16 @@ async fn serve(
     player.connect_set_position(move |_, _, at| c(Command::SeekTo(at.as_micros() as f64 / 1e6)));
     let c = cmd.clone();
     player.connect_set_volume(move |_, v| c(Command::Volume(v)));
+    let c = cmd.clone();
+    player.connect_set_shuffle(move |_, on| c(Command::Shuffle(on)));
+    let c = cmd.clone();
+    player.connect_set_loop_status(move |_, status| {
+        c(Command::Repeat(match status {
+            LoopStatus::None => "off",
+            LoopStatus::Playlist => "all",
+            LoopStatus::Track => "one",
+        }))
+    });
 
     tokio::task::spawn_local(player.run());
 
@@ -142,6 +158,15 @@ async fn serve(
                 player.seeked(t).await
             }
             Update::Volume(v) => player.set_volume(v).await,
+            Update::Shuffle(on) => player.set_shuffle(on).await,
+            Update::Repeat(mode) => {
+                let status = match mode.as_str() {
+                    "all" => LoopStatus::Playlist,
+                    "one" => LoopStatus::Track,
+                    _ => LoopStatus::None,
+                };
+                player.set_loop_status(status).await
+            }
         };
         if let Err(e) = result {
             eprintln!("prism: mpris update: {e}");

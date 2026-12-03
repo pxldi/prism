@@ -122,6 +122,32 @@ impl Player {
         self.mpv.set_property("pause", false).map_err(|e| e.to_string())
     }
 
+    /// Puts new tracks around the one playing, which keeps playing: `before`
+    /// goes in front of it, `after` behind it. Its index ends up at
+    /// `before.len()`.
+    pub fn rebuild_around_current(&self, before: &[String], after: &[String]) -> Result<(), String> {
+        // Clears everything except the file playing.
+        self.cmd("playlist-clear", &[])?;
+        for url in after {
+            self.cmd("loadfile", &[url, "append"])?;
+        }
+        for (i, url) in before.iter().enumerate() {
+            self.cmd("loadfile", &[url, "insert-at", &i.to_string()])?;
+        }
+        Ok(())
+    }
+
+    /// "off", "all" (the queue) or "one" (the current track).
+    pub fn set_repeat(&self, mode: &str) {
+        let _ = self.mpv.set_property("loop-file", if mode == "one" { "inf" } else { "no" });
+        let _ = self.mpv.set_property("loop-playlist", if mode == "all" { "inf" } else { "no" });
+    }
+
+    pub fn play_index(&self, index: usize) {
+        let _ = self.mpv.set_property("playlist-pos", index as i64);
+        self.set_paused(false);
+    }
+
     pub fn set_paused(&self, paused: bool) {
         let _ = self.mpv.set_property("pause", paused);
     }

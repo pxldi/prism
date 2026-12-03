@@ -27,3 +27,9 @@ cxx-qt-lib = { version = "=0.10.0", features = ["qt_full"] }
 [build-dependencies]
 cxx-qt-build = { version = "=0.10.0", features = ["link_qt_object_files"] }
 qt-build-utils = "=0.10.0"
+
+# Dependencies optimized in dev builds too: the image crate decoded and
+# scaled covers 10-30 times slower unoptimized, which showed as pages that
+# took most of a second to open.
+[profile.dev.package."*"]
+opt-level = 3

@@ -47,6 +47,13 @@ impl Session {
         self.index = None;
     }
 
+    /// The same songs in a new order (shuffle on or off): the playing song
+    /// is now at `index` and keeps its listening time.
+    pub fn reorder(&mut self, ids: Vec<String>, index: usize) {
+        self.ids = ids;
+        self.index = Some(index);
+    }
+
     pub fn current_id(&self) -> Option<&str> {
         self.index.and_then(|i| self.ids.get(i)).map(String::as_str)
     }
@@ -54,6 +61,12 @@ impl Session {
     pub fn on_index(&mut self, index: i64, now: u64) -> Vec<Report> {
         let index = usize::try_from(index).ok().filter(|i| *i < self.ids.len());
         if index == self.index {
+            return vec![];
+        }
+        // Same song at a new place (the queue was reordered): not a new play.
+        let id_at = |i: Option<usize>| i.and_then(|i| self.ids.get(i)).cloned();
+        if index.is_some() && id_at(index) == self.current_id().map(str::to_string) {
+            self.index = index;
             return vec![];
         }
         self.index = index;
@@ -94,7 +107,18 @@ impl Session {
     }
 
     pub fn on_position(&mut self, position: f64) -> Vec<Report> {
+        let previous = self.position;
         self.position = position;
+        // Repeat one: mpv jumps from the end back to the start of the same
+        // file. Each pass is a play of its own.
+        if self.duration > 0.0 && previous > self.duration - 3.0 && position < 1.5 && self.current_id().is_some() {
+            self.listened = 0.0;
+            self.scrobbled = false;
+            self.last_position = None;
+            self.started_ms = now_ms();
+            let id = self.current_id().unwrap_or_default().to_string();
+            return vec![Report::NowPlaying { id, started_ms: self.started_ms }];
+        }
         let step = self.last_position.map(|last| position - last);
         self.last_position = Some(position);
         let mut out = vec![];
@@ -227,6 +251,32 @@ mod tests {
         assert!(s.on_seeked().is_empty());
         let r = s.on_position(150.0);
         assert!(matches!(r[0], Report::SaveQueue { position_ms, .. } if position_ms == 150_000));
+    }
+
+    #[test]
+    fn reordering_keeps_the_current_play() {
+        let mut s = session();
+        s.on_index(0, 0);
+        s.on_duration(100.0);
+        play(&mut s, 0.0, 20.0);
+        s.reorder(vec!["b".into(), "a".into()], 1);
+        assert!(s.on_index(1, 0).is_empty());
+        // The 20 s already listened still count: 30 more reach half.
+        let r = play(&mut s, 20.2, 50.6);
+        assert_eq!(r.iter().filter(|r| matches!(r, Report::Scrobble { .. })).count(), 1);
+    }
+
+    #[test]
+    fn repeat_one_counts_each_pass() {
+        let mut s = session();
+        s.on_index(0, 0);
+        s.on_duration(60.0);
+        let first = play(&mut s, 0.0, 59.6);
+        assert_eq!(first.iter().filter(|r| matches!(r, Report::Scrobble { .. })).count(), 1);
+        let restart = s.on_position(0.1);
+        assert!(matches!(restart[0], Report::NowPlaying { .. }));
+        let second = play(&mut s, 0.3, 40.0);
+        assert_eq!(second.iter().filter(|r| matches!(r, Report::Scrobble { .. })).count(), 1);
     }
 
     #[test]
