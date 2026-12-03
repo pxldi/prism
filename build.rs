@@ -48,12 +48,13 @@ fn main() {
     // KWindowSystem ships no pkg-config file, only CMake config, so its
     // include path and library are named here directly.
     println!("cargo::rustc-link-lib=KF6WindowSystem");
-    // The app icon, for the window: KWin shows it in the task bar.
-    let icon = "data/icons/dev.pxldi.prism.svg";
+    // The app icon, for the window: KWin shows it in the task bar. A PNG,
+    // since QtSvg cannot draw the SVG's clip paths and filters.
+    let icon = "data/icons/hicolor/256x256/apps/dev.pxldi.prism.png";
     println!("cargo:rerun-if-changed={icon}");
     let mut resources = shaders;
     resources
-        .push(QResourceFile::new(format!("{}/{icon}", env!("CARGO_MANIFEST_DIR"))).alias("icons/dev.pxldi.prism.svg"));
+        .push(QResourceFile::new(format!("{}/{icon}", env!("CARGO_MANIFEST_DIR"))).alias("icons/dev.pxldi.prism.png"));
     let builder = CxxQtBuilder::new_qml_module(
         QmlModule::new("dev.pxldi.prism")
             .qml_files(qml)

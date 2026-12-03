@@ -15,9 +15,16 @@ cargo build --release --locked --manifest-path "$root/Cargo.toml"
 
 bin="$HOME/.local/bin/prism"
 apps="$HOME/.local/share/applications"
-icons="$HOME/.local/share/icons/hicolor/scalable/apps"
+icons="$HOME/.local/share/icons/hicolor"
 install -Dm755 "$root/target/release/prism" "$bin"
-install -Dm644 "$root/data/icons/dev.pxldi.prism.svg" "$icons/dev.pxldi.prism.svg"
+# PNGs rendered from the SVG (tools/render-icons): Plasma draws SVG icons
+# with QtSvg, which ignores the clip paths and filters the icon uses. An SVG
+# from an earlier install would be preferred over them, so it goes.
+for png in "$root"/data/icons/hicolor/*/apps/dev.pxldi.prism.png; do
+    size="$(basename "$(dirname "$(dirname "$png")")")"
+    install -Dm644 "$png" "$icons/$size/apps/dev.pxldi.prism.png"
+done
+rm -f "$icons/scalable/apps/dev.pxldi.prism.svg"
 # The full path: ~/.local/bin is not always on the PATH the desktop
 # launches apps with.
 mkdir -p "$apps"
@@ -26,7 +33,11 @@ sed "s|^Exec=prism|Exec=$bin|" "$root/data/dev.pxldi.prism.desktop" > "$apps/dev
 # Let menus and the launcher find the new entry and icon.
 command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 >/dev/null 2>&1 || true
 command -v update-desktop-database >/dev/null && update-desktop-database -q "$apps" || true
-touch "$HOME/.local/share/icons/hicolor"
+touch "$icons"
+# Plasma caches icon lookups, including misses; drop the cache and tell
+# running apps (the task bar) to look again.
+rm -f "$HOME/.cache/icon-cache.kcache"
+command -v dbus-send >/dev/null && dbus-send --session --type=signal /KIconLoader org.kde.KIconLoader.iconChanged int32:0 || true
 
 echo "installed $bin"
 

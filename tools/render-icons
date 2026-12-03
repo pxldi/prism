@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Renders data/icons/dev.pxldi.prism.svg to PNGs at the usual icon sizes.
+# Plasma and Qt draw SVG icons with QtSvg, which ignores the clip paths,
+# masks and filters the icon is built from; resvg draws all of them.
+set -euo pipefail
+root="$(dirname "$(readlink -f "$0")")/.."
+svg="$root/data/icons/dev.pxldi.prism.svg"
+for size in 16 22 24 32 48 64 96 128 256 512; do
+    out="$root/data/icons/hicolor/${size}x${size}/apps/dev.pxldi.prism.png"
+    mkdir -p "$(dirname "$out")"
+    resvg -w "$size" -h "$size" "$svg" "$out"
+done
+echo "rendered $(ls "$root"/data/icons/hicolor | wc -l) sizes"

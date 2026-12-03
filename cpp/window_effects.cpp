@@ -224,7 +224,7 @@ void use_alpha_buffer()
     // on it, so it must not depend on the binary's file name.
     QGuiApplication::setDesktopFileName(QStringLiteral("dev.pxldi.prism"));
     // Also without an installed .desktop file, the window carries its icon.
-    QGuiApplication::setWindowIcon(QIcon(QStringLiteral(":/qt/qml/dev/pxldi/prism/icons/dev.pxldi.prism.svg")));
+    QGuiApplication::setWindowIcon(QIcon(QStringLiteral(":/qt/qml/dev/pxldi/prism/icons/dev.pxldi.prism.png")));
 }
 
 }
