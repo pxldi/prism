@@ -63,7 +63,11 @@ Window {
     readonly property bool floating: look !== "classic"
     // Ctrl+E cycles the glass edge, see GlassPanel.edge.
     property string edge: Backend.edge
-    readonly property var coverColors: JSON.parse(Backend.colorsJson)
+    // The now-playing view takes the playing cover's colors, every other
+    // view the page's.
+    readonly property var nowColors: JSON.parse(Backend.nowColorsJson)
+    readonly property var coverColors: view === "nowplaying" && nowColors.length > 0 ? nowColors
+                                                                                   : JSON.parse(Backend.colorsJson)
     // Ctrl+B cycles through the backdrop styles.
     property string backdropStyle: Backend.backdropStyle
     readonly property Item panelTint: backdropStyle === "panels" ? panelMesh : null
@@ -108,6 +112,17 @@ Window {
         else if (view !== "lyrics")
             openLyrics();
     }
+    function openNowPlaying() {
+        view = "nowplaying";
+        visit({ view: "nowplaying" });
+    }
+    // The player's cover: open the view, or go back to where you were.
+    function toggleNowPlaying() {
+        if (view === "nowplaying" && historyIndex > 0)
+            back();
+        else if (view !== "nowplaying")
+            openNowPlaying();
+    }
     function openSettings() {
         view = "settings";
         visit({ view: "settings" });
@@ -137,7 +152,8 @@ Window {
         return view === "home" ? home.flickable.contentY
              : view === "search" ? search.flickable.contentY
              : view === "lyrics" ? lyricsPage.flickable.contentY
-             : view === "settings" ? settingsPage.flickable.contentY : page.scrollY;
+             : view === "settings" ? settingsPage.flickable.contentY
+             : view === "nowplaying" ? nowPage.flickable.contentY : page.scrollY;
     }
     function samePlace(a, b) {
         return a && b && a.view === b.view && (a.view !== "page" || (a.kind === b.kind && a.id === b.id));
@@ -167,7 +183,8 @@ Window {
                 Backend.openHome();
             const f = target.view === "home" ? home.flickable
                     : target.view === "lyrics" ? lyricsPage.flickable
-                    : target.view === "settings" ? settingsPage.flickable : search.flickable;
+                    : target.view === "settings" ? settingsPage.flickable
+                    : target.view === "nowplaying" ? nowPage.flickable : search.flickable;
             Qt.callLater(() => f.contentY = Math.min(target.scroll ?? 0, Math.max(0, f.contentHeight - f.height)));
         }
     }
@@ -276,6 +293,21 @@ Window {
                 library: window.library
                 accent: Backend.accent
                 onOpen: (kind, id) => window.openPage(kind, id)
+            }
+
+            NowPlayingPage {
+                id: nowPage
+                x: page.x
+                width: page.width
+                height: window.height
+                visible: window.view === "nowplaying"
+                topInset: window.margin + 10
+                bottomInset: window.playerHeight + window.playerBottom + (window.floating ? 24 : 0)
+                accent: Backend.accent
+                canGoBack: window.historyIndex > 0
+                canGoForward: window.historyIndex < window.history.length - 1
+                onGoBack: window.back()
+                onGoForward: window.forward()
             }
 
             SettingsPage {
@@ -525,6 +557,7 @@ Window {
             onToggleQueue: window.queueOpen = !window.queueOpen
             lyricsOpen: window.view === "lyrics"
             onToggleLyrics: window.toggleLyrics()
+            onToggleNowPlaying: window.toggleNowPlaying()
         }
 
         QueuePanel {
@@ -547,7 +580,8 @@ Window {
         ScrollBar {
             flickable: window.view === "search" ? search.flickable : window.view === "home" ? home.flickable
                      : window.view === "lyrics" ? lyricsPage.flickable
-                     : window.view === "settings" ? settingsPage.flickable : page
+                     : window.view === "settings" ? settingsPage.flickable
+                     : window.view === "nowplaying" ? nowPage.flickable : page
             x: page.x + page.width - width - (window.floating ? window.margin + 4 : 6)
             y: window.margin + topBar.barHeight + 8
             height: window.height - y - window.playerHeight - window.playerBottom - 16
@@ -856,6 +890,10 @@ Window {
         }
     }
 
+    Shortcut {
+        sequence: "Alt+Shift+N"
+        onActivated: window.toggleNowPlaying()
+    }
     Shortcut {
         sequence: "Ctrl+B"
         onActivated: {
@@ -1228,6 +1266,8 @@ Window {
             } else if (Backend.shotMenu === "filter") {
                 page.filterOpen = true;
                 page.filter = "fred";
+            } else if (Backend.shotMenu === "nowplaying") {
+                window.openNowPlaying();
             } else if (Backend.shotMenu === "settings") {
                 window.openSettings();
             } else if (Backend.shotMenu === "lyrics") {

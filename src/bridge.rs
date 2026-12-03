@@ -105,6 +105,13 @@ pub mod qobject {
         #[qproperty(f64, duration)]
         #[qproperty(f64, volume)]
         #[qproperty(QString, now_json)]
+        /// The playing cover's mesh colors and accent, for the now-playing
+        /// view's backdrop.
+        #[qproperty(QString, now_colors_json)]
+        #[qproperty(QColor, now_accent)]
+        /// { artistId, bio } for the playing song's artist, filled while
+        /// the now-playing view is open.
+        #[qproperty(QString, now_bio)]
         /// Id of the page the queue came from: an album id or "liked".
         #[qproperty(QString, queue_source)]
         #[qproperty(bool, shuffle)]
@@ -143,6 +150,11 @@ pub mod qobject {
 
         #[qinvokable]
         fn refresh(self: Pin<&mut Backend>);
+
+        /// Looks up the playing song's artist's biography for the
+        /// now-playing view.
+        #[qinvokable]
+        fn fetch_now_bio(self: Pin<&mut Backend>);
 
         /// Reloads the sidebar library, without changing the page on
         /// screen; changes made in other clients show up.
@@ -389,6 +401,9 @@ pub struct BackendRust {
     duration: f64,
     volume: f64,
     now_json: QString,
+    now_colors_json: QString,
+    now_accent: QColor,
+    now_bio: QString,
     queue_source: QString,
     shuffle: bool,
     repeat: QString,
@@ -520,6 +535,9 @@ impl Default for BackendRust {
             duration: 0.0,
             volume: saved.volume,
             now_json: QString::from("null"),
+            now_colors_json: QString::from("[]"),
+            now_accent: rgb(p.accent),
+            now_bio: QString::from("null"),
             queue_source: QString::default(),
             shuffle: saved.shuffle,
             repeat: QString::from(&saved.repeat),
@@ -1220,6 +1238,7 @@ impl qobject::Backend {
                     "id": e.song.id, "title": e.song.title, "artist": e.song.artist,
                     "artistId": e.song.artist_id,
                     "album": e.album_name, "albumId": e.album_id, "cover": e.cover,
+                    "coverId": e.song.cover_art,
                     "duration": e.song.duration, "starred": e.song.starred.is_some(),
                 })
                 .to_string()
@@ -1229,6 +1248,35 @@ impl qobject::Backend {
 
     /// The player bar shows the playing song's 128 px cover; songs from
     /// liked songs or a playlist may not have it cached yet.
+    fn fetch_now_bio(mut self: Pin<&mut Self>) {
+        let Some(client) = self.client.clone() else { return };
+        let Some(artist) = usize::try_from(self.queue_index)
+            .ok()
+            .and_then(|i| self.queue.get(i))
+            .and_then(|e| e.song.artist_id.clone())
+        else {
+            return;
+        };
+        let shown: serde_json::Value = serde_json::from_str(&self.now_bio.to_string()).unwrap_or_default();
+        if shown["artistId"] == artist.as_str() {
+            return;
+        }
+        self.as_mut()
+            .set_now_bio(QString::from(&json!({ "artistId": artist, "bio": "" }).to_string()));
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let bio = client.artist_bio(&artist).unwrap_or_default();
+            qt.queue(move |mut this| {
+                let shown: serde_json::Value = serde_json::from_str(&this.now_bio.to_string()).unwrap_or_default();
+                if shown["artistId"] == artist.as_str() {
+                    let json = json!({ "artistId": artist, "bio": bio }).to_string();
+                    this.as_mut().set_now_bio(QString::from(&json));
+                }
+            })
+            .ok();
+        });
+    }
+
     fn fetch_playing_cover(self: Pin<&mut Self>) {
         let Some(client) = self.client.clone() else { return };
         let index = usize::try_from(self.queue_index).ok();
@@ -1238,21 +1286,36 @@ impl qobject::Backend {
         else {
             return;
         };
-        if covers::path(&cover_id, 128).exists() {
-            return;
-        }
+        let cached = covers::path(&cover_id, 128).exists();
         let qt = self.qt_thread();
         std::thread::spawn(move || {
-            if covers::get(&client, &cover_id, 128).is_ok() {
-                // Re-publish the playing song, so only the player bar's image
-                // reloads, and only if that song is still playing.
-                qt.queue(move |mut this| {
-                    let index = this.queue_index as i64;
+            let Ok(path) = covers::get(&client, &cover_id, 128) else {
+                return;
+            };
+            // The colors for the now-playing view come from the same small
+            // cover, which costs a few milliseconds.
+            let pal = std::fs::read(&path)
+                .map(|b| palette::from_image(&b))
+                .unwrap_or_default();
+            qt.queue(move |mut this| {
+                let index = this.queue_index as i64;
+                let still = usize::try_from(index)
+                    .ok()
+                    .and_then(|i| this.queue.get(i))
+                    .is_some_and(|e| e.song.cover_art.as_deref() == Some(cover_id.as_str()));
+                if !still {
+                    return;
+                }
+                this.as_mut().set_now_colors_json(QString::from(&colors_json(&pal)));
+                this.as_mut().set_now_accent(rgb(pal.accent));
+                // Re-publish the playing song, so the player bar's image
+                // reloads now that the file is there.
+                if !cached {
                     let now = this.now_json_for(index);
                     this.as_mut().set_now_json(QString::from(&now));
-                })
-                .ok();
-            }
+                }
+            })
+            .ok();
         });
     }
 

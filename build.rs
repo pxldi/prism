@@ -28,6 +28,7 @@ fn main() {
         "qml/ContextMenu.qml",
         "qml/ConfirmDialog.qml",
         "qml/LyricsPage.qml",
+        "qml/NowPlayingPage.qml",
         "qml/LoginPage.qml",
         "qml/SettingsPage.qml",
         "qml/TopBar.qml",
