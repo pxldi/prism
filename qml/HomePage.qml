@@ -19,8 +19,6 @@ Item {
     signal goForward
 
     readonly property var home: JSON.parse(Backend.homeJson)
-    // As many cards as fit one row.
-    readonly property int perRow: Math.max(1, Math.floor((width - 64 + 8) / 184))
 
     function greeting() {
         const h = new Date().getHours();
@@ -28,7 +26,7 @@ Item {
              : h < 18 ? qsTr("Good afternoon") : qsTr("Good evening");
     }
     function cards(list, sub) {
-        return (list ?? []).slice(0, perRow).map(i => ({ id: i.id, name: i.name, coverId: i.coverId, sub: sub(i) }));
+        return (list ?? []).slice(0, 14).map(i => ({ id: i.id, name: i.name, coverId: i.coverId, sub: sub(i) }));
     }
 
     Flickable {
@@ -121,32 +119,32 @@ Item {
             }
 
             Cards {
-                x: 32; width: column.width - 64; topPadding: 36
+                x: 32; width: column.width - 32; topPadding: 36; shelf: true
                 title: qsTr("Recently played")
                 items: root.cards(root.home?.recent, i => i.sub)
                 onOpened: id => root.open("album", id)
             }
             Cards {
-                x: 32; width: column.width - 64; topPadding: 36
+                x: 32; width: column.width - 32; topPadding: 36; shelf: true
                 title: qsTr("Your playlists")
                 kind: "playlist"
                 items: root.cards(root.library.filter(i => i.kind === "playlist"), i => i.by)
                 onOpened: id => root.open("playlist", id)
             }
             Cards {
-                x: 32; width: column.width - 64; topPadding: 36
+                x: 32; width: column.width - 32; topPadding: 36; shelf: true
                 title: qsTr("Recently added")
                 items: root.cards(root.home?.newest, i => i.sub)
                 onOpened: id => root.open("album", id)
             }
             Cards {
-                x: 32; width: column.width - 64; topPadding: 36
+                x: 32; width: column.width - 32; topPadding: 36; shelf: true
                 title: qsTr("Most played")
                 items: root.cards(root.home?.frequent, i => i.sub)
                 onOpened: id => root.open("album", id)
             }
             Cards {
-                x: 32; width: column.width - 64; topPadding: 36
+                x: 32; width: column.width - 32; topPadding: 36; shelf: true
                 title: qsTr("Artists you like")
                 kind: "artist"
                 round: true
