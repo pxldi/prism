@@ -99,7 +99,7 @@ impl Default for BackendRust {
             ),
             colors_json: QString::from(&colors_json(&p)),
             look: QString::from(&std::env::var("PRISM_LOOK").unwrap_or_else(|_| "floating".into())),
-            edge: QString::from(&std::env::var("PRISM_EDGE").unwrap_or_else(|_| "plain".into())),
+            edge: QString::from(&std::env::var("PRISM_EDGE").unwrap_or_else(|_| "aurora".into())),
             shot_path: QString::default(),
             shot_delay: 0,
             shot_scroll: 0,
