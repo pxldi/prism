@@ -425,19 +425,20 @@ Window {
         }
     }
 
-    // PRISM_TEST_SCROLL: send eight quick wheel notches down, log the
-    // scroll position every frame, quit. Used to check scrolling for jumps.
+    // PRISM_TEST_SCROLL: the same pattern as the Spotify recording: one
+    // notch, a pause, then five quick notches. Logs the scroll position every
+    // frame, then quits.
     Timer {
         id: scrollTest
-        property int sent: 0
+        property int tick: 0
         interval: 60
         repeat: true
         running: Backend.testScroll && !Backend.busy && page.opacity === 1
         onTriggered: {
-            if (sent < 8) {
+            if (tick === 0 || (tick >= 12 && tick < 17))
                 pageScroll.notch(-120);
-                sent++;
-            } else if (!pageScroll.tracking) {
+            tick++;
+            if (tick > 30) {
                 stop();
                 Qt.quit();
             }
