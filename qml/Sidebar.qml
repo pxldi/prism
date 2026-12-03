@@ -118,6 +118,9 @@ Item {
             spacing: 2
             model: root.albums
             boundsBehavior: Flickable.StopAtBounds
+            interactive: false
+
+            SmoothScroll { flickable: list; step: 132 }
 
             delegate: Item {
                 id: entry

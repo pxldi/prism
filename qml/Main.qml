@@ -90,8 +90,12 @@ Window {
                 height: parent.height
                 contentHeight: albumPage.height
                 boundsBehavior: Flickable.StopAtBounds
-                maximumFlickVelocity: 3200
+                // SmoothScroll handles wheel and touchpad; dragging the page
+                // with the mouse is not a desktop gesture anyway.
+                interactive: false
                 clip: true
+
+                SmoothScroll { flickable: page }
 
                 // Content fades out in the gaps above the top bar and below the
                 // player bar, where it would otherwise show unblurred.

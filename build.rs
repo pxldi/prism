@@ -19,6 +19,7 @@ fn main() {
         "qml/WindowButtons.qml",
         "qml/ResizeEdges.qml",
         "qml/ScrollBar.qml",
+        "qml/SmoothScroll.qml",
     ];
 
     let shaders = compile_shaders(&["lens.frag", "edge.frag", "dither.frag", "mesh.frag"]);
