@@ -6,10 +6,12 @@ on:
   pull_request:
   workflow_dispatch:
 
-# A newer push to the same branch makes the older run pointless.
+# A newer push to a pull request makes the older run pointless. Runs on main
+# finish, so they save the build cache every pull request starts from;
+# cancelled ones saved nothing and every run built from cold.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # The jobs only read the code. A public repo runs this workflow for forks'
 # pull requests too, so it gets no more than that.
@@ -26,6 +28,10 @@ jobs:
     env:
       CARGO_TERM_COLOR: always
       CARGO_HOME: /github/home/.cargo
+      # Cargo.toml optimizes dependencies in dev builds for smooth playback;
+      # CI only compiles and tests, so it skips that.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      DEPS_UNOPTIMIZED: --config profile.dev.package."*".opt-level=0
     steps:
       - name: Install toolchain and libraries
         run: >
@@ -49,14 +55,12 @@ jobs:
       - name: Check formatting
         run: cargo fmt --check
 
-      - name: Build
-        run: cargo build --locked
-
+      # No separate build: the tests compile and link the same code.
       - name: Clippy
-        run: cargo clippy --locked --all-targets -- -D warnings
+        run: cargo clippy $DEPS_UNOPTIMIZED --locked --all-targets -- -D warnings
 
       - name: Test
-        run: cargo test --locked
+        run: cargo test $DEPS_UNOPTIMIZED --locked
 
   # Release notes will be generated from commit subjects, and a subject that
   # is not a Conventional Commit drops out of them. Merge commits are GitHub's.
