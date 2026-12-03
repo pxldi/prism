@@ -61,10 +61,17 @@ jobs:
           install -Dm644 LICENSE README.md -t "$dir"
           tar --zstd -cf "$dir.tar.zst" "$dir"
 
-      # --current is the tag HEAD is on, which is the tag being released
-      # however the job started.
+      # Notes written by hand in docs/releases/<tag>.md win. Otherwise
+      # git-cliff lists the commits since the previous tag; --current is the
+      # tag HEAD is on, which is the tag being released however the job
+      # started.
       - name: Write release notes
-        run: git cliff --config cliff.toml --current --strip all > NOTES.md
+        run: |
+          if [ -f "docs/releases/$TAG.md" ]; then
+            cp "docs/releases/$TAG.md" NOTES.md
+          else
+            git cliff --config cliff.toml --current --strip all > NOTES.md
+          fi
 
       - name: Create GitHub Release
         env:
