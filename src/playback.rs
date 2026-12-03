@@ -5,9 +5,19 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Report {
-    NowPlaying { id: String, started_ms: u64 },
-    Scrobble { id: String, started_ms: u64 },
-    SaveQueue { ids: Vec<String>, current: String, position_ms: u64 },
+    NowPlaying {
+        id: String,
+        started_ms: u64,
+    },
+    Scrobble {
+        id: String,
+        started_ms: u64,
+    },
+    SaveQueue {
+        ids: Vec<String>,
+        current: String,
+        position_ms: u64,
+    },
 }
 
 /// A song counts as played after half its length or four minutes, the rule
@@ -43,7 +53,10 @@ pub struct Session {
 }
 
 fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 impl Session {
@@ -135,7 +148,10 @@ impl Session {
             self.last_position = None;
             self.started_ms = now_ms();
             let id = self.current_id().unwrap_or_default().to_string();
-            return vec![Report::NowPlaying { id, started_ms: self.started_ms }];
+            return vec![Report::NowPlaying {
+                id,
+                started_ms: self.started_ms,
+            }];
         }
         let mut out = vec![];
         if !self.paused && !self.announced && self.current_id().is_some() {
@@ -157,7 +173,10 @@ impl Session {
         if !self.scrobbled && self.duration > 0.0 && self.listened >= (self.duration * 0.5).min(PLAY_AFTER_SECS) {
             self.scrobbled = true;
             if let Some(id) = self.current_id() {
-                out.push(Report::Scrobble { id: id.to_string(), started_ms: self.started_ms });
+                out.push(Report::Scrobble {
+                    id: id.to_string(),
+                    started_ms: self.started_ms,
+                });
             }
         }
         if self.since_save >= SAVE_EVERY_SECS {
@@ -208,7 +227,13 @@ mod tests {
     fn new_track_reports_now_playing_and_saves() {
         let mut s = session();
         let r = s.on_index(0, 1000);
-        assert_eq!(r[0], Report::NowPlaying { id: "a".into(), started_ms: 1000 });
+        assert_eq!(
+            r[0],
+            Report::NowPlaying {
+                id: "a".into(),
+                started_ms: 1000
+            }
+        );
         assert!(matches!(r[1], Report::SaveQueue { ref current, .. } if current == "a"));
     }
 
@@ -223,7 +248,9 @@ mod tests {
         assert!(s.on_paused(false).is_empty());
         let r = s.on_position(90.2);
         assert!(matches!(r[0], Report::NowPlaying { ref id, .. } if id == "b"));
-        assert!(matches!(r[1], Report::SaveQueue { ref current, position_ms, .. } if current == "b" && position_ms >= 90_000));
+        assert!(
+            matches!(r[1], Report::SaveQueue { ref current, position_ms, .. } if current == "b" && position_ms >= 90_000)
+        );
         // Pausing again is an ordinary pause: one save, no second announce.
         let r = s.on_paused(true);
         assert_eq!(r.len(), 1);
@@ -237,7 +264,13 @@ mod tests {
         s.on_index(0, 1000);
         assert!(s.on_paused(false).is_empty());
         let r = s.on_index(1, 2000);
-        assert_eq!(r[0], Report::NowPlaying { id: "b".into(), started_ms: 2000 });
+        assert_eq!(
+            r[0],
+            Report::NowPlaying {
+                id: "b".into(),
+                started_ms: 2000
+            }
+        );
         assert!(s.on_position(0.2).is_empty());
     }
 
@@ -326,7 +359,10 @@ mod tests {
         let restart = s.on_position(0.1);
         assert!(matches!(restart[0], Report::NowPlaying { .. }));
         let second = play(&mut s, 0.3, 40.0);
-        assert_eq!(second.iter().filter(|r| matches!(r, Report::Scrobble { .. })).count(), 1);
+        assert_eq!(
+            second.iter().filter(|r| matches!(r, Report::Scrobble { .. })).count(),
+            1
+        );
     }
 
     #[test]

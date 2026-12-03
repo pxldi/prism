@@ -30,8 +30,18 @@ pub enum Command {
 
 #[derive(Debug, Clone)]
 pub enum Update {
-    Status { playing: bool, has_track: bool },
-    Track { index: usize, title: String, artist: String, album: String, art: Option<String>, seconds: f64 },
+    Status {
+        playing: bool,
+        has_track: bool,
+    },
+    Track {
+        index: usize,
+        title: String,
+        artist: String,
+        album: String,
+        art: Option<String>,
+        seconds: f64,
+    },
     NoTrack,
     Position(f64),
     Seeked(f64),
@@ -133,7 +143,14 @@ async fn serve(
                 };
                 player.set_playback_status(status).await
             }
-            Update::Track { index, title, artist, album, art, seconds } => {
+            Update::Track {
+                index,
+                title,
+                artist,
+                album,
+                art,
+                seconds,
+            } => {
                 let mut meta = Metadata::builder()
                     .trackid(track_id(index))
                     .title(title)

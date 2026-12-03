@@ -7,7 +7,9 @@ use std::path::PathBuf;
 use crate::subsonic::Client;
 
 fn cache_dir() -> PathBuf {
-    let dir = dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("prism/covers");
+    let dir = dirs::cache_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("prism/covers");
     let _ = fs::create_dir_all(&dir);
     dir
 }

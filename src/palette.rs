@@ -19,7 +19,13 @@ impl Default for Palette {
         Self {
             accent: [120, 140, 255],
             tint: [28, 30, 48],
-            colors: [[70, 80, 170], [120, 60, 150], [40, 90, 140], [90, 70, 120], [50, 50, 90]],
+            colors: [
+                [70, 80, 170],
+                [120, 60, 150],
+                [40, 90, 140],
+                [90, 70, 120],
+                [50, 50, 90],
+            ],
         }
     }
 }
@@ -36,12 +42,16 @@ pub fn from_image(bytes: &[u8]) -> Palette {
     for p in small.pixels() {
         let rgb = [p[0] as f32 / 255.0, p[1] as f32 / 255.0, p[2] as f32 / 255.0];
         let (h, s, v) = rgb_to_hsv(rgb);
-        let idx = if s < 0.18 || v < 0.12 { 18 } else { ((h / 20.0) as usize).min(17) };
+        let idx = if s < 0.18 || v < 0.12 {
+            18
+        } else {
+            ((h / 20.0) as usize).min(17)
+        };
         let weight = if idx == 18 { 0.15 } else { 0.2 + s * v };
         let b = &mut buckets[idx];
         b.0 += weight;
-        for i in 0..3 {
-            b.1[i] += rgb[i] * weight;
+        for (sum, c) in b.1.iter_mut().zip(rgb) {
+            *sum += c * weight;
         }
     }
 
@@ -58,7 +68,11 @@ pub fn from_image(bytes: &[u8]) -> Palette {
     // text readable, so both get fixed values and keep only hue and saturation.
     let accent = with_min_luminance(hsv_to_rgb(h, (s * 1.1).clamp(0.0, 0.8), 1.0), 0.42);
     let tint = hsv_to_rgb(h, (s * 0.9).clamp(0.0, 0.7), 0.24);
-    Palette { accent: to_u8(accent), tint: to_u8(tint), colors: mesh_colors(&buckets) }
+    Palette {
+        accent: to_u8(accent),
+        tint: to_u8(tint),
+        colors: mesh_colors(&buckets),
+    }
 }
 
 /// Up to five clearly different hues from the cover. Brightness is fixed so
@@ -68,8 +82,9 @@ fn mesh_colors(buckets: &[(f32, [f32; 3]); 19]) -> [[u8; 3]; MESH_COLORS] {
     // A hue needs 4% of the colored weight, so a few stray pixels do not get
     // a blob of their own.
     let total: f32 = buckets[..18].iter().map(|b| b.0).sum();
-    let mut order: Vec<usize> =
-        (0..18).filter(|&i| buckets[i].0 > 0.8 && buckets[i].0 >= total * 0.04).collect();
+    let mut order: Vec<usize> = (0..18)
+        .filter(|&i| buckets[i].0 > 0.8 && buckets[i].0 >= total * 0.04)
+        .collect();
     order.sort_by(|&a, &b| buckets[b].0.total_cmp(&buckets[a].0));
 
     let mut picked: Vec<(f32, f32)> = Vec::new();
@@ -90,7 +105,11 @@ fn mesh_colors(buckets: &[(f32, [f32; 3]); 19]) -> [[u8; 3]; MESH_COLORS] {
     if picked.is_empty() {
         // Greyscale cover: cool greys.
         let (w, sum) = buckets[18];
-        let (h, s, _) = if w > 0.0 { rgb_to_hsv([sum[0] / w, sum[1] / w, sum[2] / w]) } else { (230.0, 0.1, 0.0) };
+        let (h, s, _) = if w > 0.0 {
+            rgb_to_hsv([sum[0] / w, sum[1] / w, sum[2] / w])
+        } else {
+            (230.0, 0.1, 0.0)
+        };
         picked.push((h, s.min(0.15)));
     }
 
@@ -99,7 +118,11 @@ fn mesh_colors(buckets: &[(f32, [f32; 3]); 19]) -> [[u8; 3]; MESH_COLORS] {
     let mut out = [[0u8; 3]; MESH_COLORS];
     for (n, slot) in out.iter_mut().enumerate() {
         let (h, s) = picked[n % base];
-        let (shift, v) = if n < base { (0.0, 0.72) } else { variants[(n / base) % variants.len()] };
+        let (shift, v) = if n < base {
+            (0.0, 0.72)
+        } else {
+            variants[(n / base) % variants.len()]
+        };
         // Washed-out hues get pushed to 0.4 saturation; greys stay grey.
         let s = if s > 0.18 { s.clamp(0.4, 0.85) } else { s };
         let rgb = hsv_to_rgb((h + shift).rem_euclid(360.0), s, v);
@@ -121,7 +144,13 @@ fn with_min_luminance(mut c: [f32; 3], min: f32) -> [f32; 3] {
 }
 
 fn luminance([r, g, b]: [f32; 3]) -> f32 {
-    let lin = |x: f32| if x <= 0.04045 { x / 12.92 } else { ((x + 0.055) / 1.055).powf(2.4) };
+    let lin = |x: f32| {
+        if x <= 0.04045 {
+            x / 12.92
+        } else {
+            ((x + 0.055) / 1.055).powf(2.4)
+        }
+    };
     0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
 }
 

@@ -184,7 +184,11 @@ impl Client {
             .user_agent(concat!("prism/", env!("CARGO_PKG_VERSION")))
             .build()
             .expect("HTTP client");
-        Self { creds, http, plain_password: AtomicBool::new(false) }
+        Self {
+            creds,
+            http,
+            plain_password: AtomicBool::new(false),
+        }
     }
 
     fn auth_params(&self) -> Vec<(&'static str, String)> {
@@ -244,7 +248,11 @@ impl Client {
             .ok_or_else(|| ApiError::Http(format!("{method}: no subsonic-response")))?;
         if inner.get("status").and_then(Value::as_str) != Some("ok") {
             let code = inner.pointer("/error/code").and_then(Value::as_i64).unwrap_or(0);
-            let msg = inner.pointer("/error/message").and_then(Value::as_str).unwrap_or("").to_string();
+            let msg = inner
+                .pointer("/error/message")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             return Err(ApiError::Subsonic(code, msg));
         }
         Ok(inner)
@@ -276,7 +284,11 @@ impl Client {
     /// timestamp, which is what "sort by date liked" uses.
     pub fn starred(&self) -> Result<Starred, String> {
         let v = self.call("getStarred2", &[])?;
-        let list = |key: &str| v.pointer(&format!("/starred2/{key}")).cloned().unwrap_or(Value::Array(vec![]));
+        let list = |key: &str| {
+            v.pointer(&format!("/starred2/{key}"))
+                .cloned()
+                .unwrap_or(Value::Array(vec![]))
+        };
         Ok(Starred {
             songs: serde_json::from_value(list("song")).map_err(|e| format!("getStarred2 songs: {e}"))?,
             albums: serde_json::from_value(list("album")).map_err(|e| format!("getStarred2 albums: {e}"))?,
@@ -325,9 +337,18 @@ impl Client {
     pub fn search(&self, query: &str) -> Result<Found, String> {
         let v = self.call(
             "search3",
-            &[("query", query), ("artistCount", "10"), ("albumCount", "12"), ("songCount", "20")],
+            &[
+                ("query", query),
+                ("artistCount", "10"),
+                ("albumCount", "12"),
+                ("songCount", "20"),
+            ],
         )?;
-        let list = |key: &str| v.pointer(&format!("/searchResult3/{key}")).cloned().unwrap_or(Value::Array(vec![]));
+        let list = |key: &str| {
+            v.pointer(&format!("/searchResult3/{key}"))
+                .cloned()
+                .unwrap_or(Value::Array(vec![]))
+        };
         Ok(Found {
             artists: serde_json::from_value(list("artist")).map_err(|e| format!("search3 artists: {e}"))?,
             albums: serde_json::from_value(list("album")).map_err(|e| format!("search3 albums: {e}"))?,
@@ -337,7 +358,10 @@ impl Client {
 
     pub fn playlists(&self) -> Result<Vec<Playlist>, String> {
         let v = self.call("getPlaylists", &[])?;
-        let list = v.pointer("/playlists/playlist").cloned().unwrap_or(Value::Array(vec![]));
+        let list = v
+            .pointer("/playlists/playlist")
+            .cloned()
+            .unwrap_or(Value::Array(vec![]));
         serde_json::from_value(list).map_err(|e| format!("getPlaylists: {e}"))
     }
 
@@ -353,7 +377,9 @@ impl Client {
         let v = self.call("getPlayQueue", &[])?;
         match v.get("playQueue") {
             None => Ok(None),
-            Some(q) => serde_json::from_value(q.clone()).map(Some).map_err(|e| format!("getPlayQueue: {e}")),
+            Some(q) => serde_json::from_value(q.clone())
+                .map(Some)
+                .map_err(|e| format!("getPlayQueue: {e}")),
         }
     }
 
@@ -370,7 +396,8 @@ impl Client {
             "artist" => "artistId",
             _ => "id",
         };
-        self.call(if starred { "star" } else { "unstar" }, &[(key, id)]).map(|_| ())
+        self.call(if starred { "star" } else { "unstar" }, &[(key, id)])
+            .map(|_| ())
     }
 
     /// URL mpv streams a song from. It carries the auth parameters, so it
@@ -404,7 +431,8 @@ impl Client {
     pub fn scrobble(&self, id: &str, started_ms: u64, submission: bool) -> Result<(), String> {
         let time = started_ms.to_string();
         let submission = if submission { "true" } else { "false" };
-        self.call("scrobble", &[("id", id), ("time", &time), ("submission", submission)]).map(|_| ())
+        self.call("scrobble", &[("id", id), ("time", &time), ("submission", submission)])
+            .map(|_| ())
     }
 
     pub fn cover_art(&self, id: &str, size: u32) -> Result<Vec<u8>, String> {
