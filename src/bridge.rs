@@ -67,6 +67,7 @@ pub mod qobject {
         #[qproperty(bool, test_menu)]
         #[qproperty(bool, test_playlist)]
         #[qproperty(bool, test_sync)]
+        #[qproperty(bool, test_autoplay)]
         /// PRISM_TEST_ARTIST: artist ids to open in turn, comma-separated.
         #[qproperty(QString, test_artists)]
         /// tools/shot: open the right-click menu before the shot.
@@ -94,6 +95,8 @@ pub mod qobject {
         #[qproperty(QString, audio_devices_json)]
         #[qproperty(bool, lrclib)]
         #[qproperty(bool, translucent_window)]
+        /// Similar songs follow when the queue runs out.
+        #[qproperty(bool, autoplay)]
         /// The player's glass: "liquid" (default) or "classic" (PRISM_PILL),
         /// for comparing the two.
         #[qproperty(QString, pill_glass)]
@@ -170,6 +173,13 @@ pub mod qobject {
 
         #[qinvokable]
         fn set_translucent(self: Pin<&mut Backend>, enabled: bool);
+
+        #[qinvokable]
+        fn set_autoplay_enabled(self: Pin<&mut Backend>, enabled: bool);
+
+        /// Plays a song or an artist's song followed by similar songs.
+        #[qinvokable]
+        fn start_radio(self: Pin<&mut Backend>, kind: &QString, id: &QString);
 
         #[qinvokable]
         fn open_album(self: Pin<&mut Backend>, id: &QString);
@@ -340,6 +350,7 @@ pub struct BackendRust {
     test_menu: bool,
     test_playlist: bool,
     test_sync: bool,
+    test_autoplay: bool,
     test_artists: QString,
     shot_menu: QString,
     shot_queue: bool,
@@ -356,6 +367,11 @@ pub struct BackendRust {
     audio_devices_json: QString,
     lrclib: bool,
     translucent_window: bool,
+    autoplay: bool,
+    /// Autoplay is fetching songs; it asks once at a time.
+    autoplay_pending: bool,
+    /// Songs played lately, newest last, so Autoplay does not repeat them.
+    played: std::collections::VecDeque<String>,
     pill_glass: QString,
     playing: bool,
     position: f64,
@@ -432,6 +448,8 @@ struct QueueEntry {
     album_id: String,
     album_name: String,
     cover: Option<String>,
+    /// Added by Autoplay when the queue ran out, not chosen by hand.
+    autoplay: bool,
 }
 
 impl Default for BackendRust {
@@ -463,6 +481,7 @@ impl Default for BackendRust {
             test_menu: std::env::var_os("PRISM_TEST_MENU").is_some(),
             test_playlist: std::env::var_os("PRISM_TEST_PLAYLIST").is_some(),
             test_sync: std::env::var_os("PRISM_TEST_SYNC").is_some(),
+            test_autoplay: std::env::var_os("PRISM_TEST_AUTOPLAY").is_some(),
             test_artists: QString::from(&std::env::var("PRISM_TEST_ARTIST").unwrap_or_default()),
             shot_menu: QString::from(&std::env::var("PRISM_MENU").unwrap_or_default()),
             shot_queue: std::env::var_os("PRISM_QUEUE").is_some_and(|s| !s.is_empty()),
@@ -479,6 +498,9 @@ impl Default for BackendRust {
             audio_devices_json: QString::from("[]"),
             lrclib: saved.lrclib,
             translucent_window: saved.translucent,
+            autoplay: saved.autoplay,
+            autoplay_pending: false,
+            played: std::collections::VecDeque::new(),
             pill_glass: QString::from(&std::env::var("PRISM_PILL").unwrap_or_else(|_| "liquid".into())),
             playing: false,
             position: 0.0,
@@ -870,6 +892,7 @@ impl qobject::Backend {
             replaygain: self.replaygain.to_string(),
             audio_device: self.audio_device.to_string(),
             lrclib: self.lrclib,
+            autoplay: self.autoplay,
             translucent: self.translucent_window,
         }
         .save();
@@ -919,7 +942,7 @@ impl qobject::Backend {
                     "id": e.song.id, "title": e.song.title, "artist": e.song.artist,
                     "coverId": e.song.cover_art, "duration": e.song.duration,
                     "artistId": e.song.artist_id, "albumId": e.album_id,
-                    "starred": e.song.starred.is_some(),
+                    "starred": e.song.starred.is_some(), "autoplay": e.autoplay,
                 })
             })
             .collect();
@@ -988,6 +1011,7 @@ impl qobject::Backend {
         }
         self.as_mut().set_repeat(QString::from(mode));
         self.save_state();
+        self.as_mut().maybe_autoplay();
     }
 
     fn play_queue_index(self: Pin<&mut Self>, index: i32) {
@@ -1495,6 +1519,119 @@ impl qobject::Backend {
         self.save_state();
     }
 
+    fn set_autoplay_enabled(mut self: Pin<&mut Self>, enabled: bool) {
+        self.as_mut().set_autoplay(enabled);
+        self.save_state();
+        if enabled {
+            self.maybe_autoplay();
+        }
+    }
+
+    /// With two songs or fewer left and repeat off, fetches songs like the
+    /// one playing and appends them, so the music does not stop.
+    fn maybe_autoplay(mut self: Pin<&mut Self>) {
+        if !self.autoplay || self.autoplay_pending || self.repeat.to_string() != "off" {
+            return;
+        }
+        let Some(cur) = usize::try_from(self.queue_index).ok().filter(|i| *i < self.queue.len()) else {
+            return;
+        };
+        if self.queue.len() - 1 - cur > 1 {
+            return;
+        }
+        let Some(client) = self.client.clone() else { return };
+        let seed = self.queue[cur].song.clone();
+        let exclude: std::collections::HashSet<String> = self
+            .queue
+            .iter()
+            .map(|e| e.song.id.clone())
+            .chain(self.played.iter().cloned())
+            .collect();
+        self.as_mut().rust_mut().autoplay_pending = true;
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let songs = similar_to(&client, &seed, &exclude, 20);
+            qt.queue(move |mut this| {
+                this.as_mut().rust_mut().autoplay_pending = false;
+                if songs.is_empty() {
+                    return;
+                }
+                let entries = songs
+                    .into_iter()
+                    .map(|song| QueueEntry {
+                        autoplay: true,
+                        ..entry_for(song)
+                    })
+                    .collect();
+                this.append_to_queue(entries);
+            })
+            .ok();
+        });
+    }
+
+    /// Puts songs at the end of the queue, after everything else.
+    fn append_to_queue(mut self: Pin<&mut Self>, entries: Vec<QueueEntry>) {
+        let Some(client) = self.client.clone() else { return };
+        let Some(cur) = usize::try_from(self.queue_index).ok() else {
+            return;
+        };
+        let at = self.queue.len();
+        let urls: Vec<String> = entries.iter().map(|e| client.stream_url(&e.song.id)).collect();
+        if let Some(player) = self.player.as_ref()
+            && player.insert_at(&urls, at).is_err()
+        {
+            return;
+        }
+        let n = entries.len();
+        let mut rust = self.as_mut().rust_mut();
+        let base = rust.natural.len();
+        rust.natural.extend(entries.iter().cloned());
+        rust.order.extend(base..base + n);
+        rust.queue.extend(entries);
+        let ids = rust.queue.iter().map(|e| e.song.id.clone()).collect();
+        rust.session.reorder(ids, cur);
+        self.as_mut().publish_queue();
+    }
+
+    fn start_radio(self: Pin<&mut Self>, kind: &QString, id: &QString) {
+        let Some(client) = self.client.clone() else { return };
+        let (kind, id) = (kind.to_string(), id.to_string());
+        let exclude: std::collections::HashSet<String> = self.played.iter().cloned().collect();
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let result = (|| {
+                // The radio starts with the song itself, or the artist's
+                // most played one.
+                let seed = match kind.as_str() {
+                    "song" => client.song(&id)?,
+                    "artist" => {
+                        let artist = client.artist(&id)?;
+                        client
+                            .top_songs(&artist.name, 1)?
+                            .into_iter()
+                            .next()
+                            .ok_or("no songs for this artist")?
+                    }
+                    _ => return Err(format!("no radio for a {kind}")),
+                };
+                let mut skip = exclude;
+                skip.insert(seed.id.clone());
+                let mut songs = vec![seed.clone()];
+                songs.extend(similar_to(&client, &seed, &skip, 30));
+                Ok::<_, String>((seed, songs))
+            })();
+            qt.queue(move |mut this| match result {
+                Ok((seed, songs)) => {
+                    let entries = songs.into_iter().map(entry_for).collect();
+                    this.as_mut().notify(&format!("Radio from {}", seed.title));
+                    this.play_entries(entries, 0, "radio".into(), None);
+                }
+                Err(e) => this.as_mut().notify(&format!("Could not start a radio: {e}")),
+            })
+            .ok();
+        });
+    }
+
     fn remove_from_queue(mut self: Pin<&mut Self>, index: i32) {
         let Some(cur) = usize::try_from(self.queue_index).ok() else {
             return;
@@ -1579,6 +1716,7 @@ impl qobject::Backend {
         rust.session.reorder(ids, cur);
         self.as_mut().publish_queue();
         self.as_mut().notify("Cleared the queue");
+        self.as_mut().maybe_autoplay();
     }
 
     fn fetch_lyrics(mut self: Pin<&mut Self>) {
@@ -1864,6 +2002,18 @@ impl qobject::Backend {
                     });
                 }
                 self.as_mut().set_queue_index(i as i32);
+                if let Some(id) = usize::try_from(i)
+                    .ok()
+                    .and_then(|i| self.queue.get(i))
+                    .map(|e| e.song.id.clone())
+                {
+                    let played = &mut self.as_mut().rust_mut().played;
+                    played.push_back(id);
+                    if played.len() > 200 {
+                        played.pop_front();
+                    }
+                }
+                self.as_mut().maybe_autoplay();
                 self.as_mut().set_now_json(QString::from(&now));
                 self.as_mut().set_position(0.0);
                 let playing = has_track && !self.paused;
@@ -2075,6 +2225,7 @@ fn load_album(client: &Client, id: &str) -> Result<(String, palette::Palette, Sh
             album_id: album.id.clone(),
             album_name: album.name.clone(),
             cover: cover.clone(),
+            autoplay: false,
         })
         .collect();
     Ok((
@@ -2133,6 +2284,33 @@ fn login_message(error: &str) -> String {
     }
 }
 
+/// Up to `count` songs like `seed` that are not in `exclude`: songs like the
+/// song first, then like its artist, then random ones from the library so
+/// there is always something.
+fn similar_to(client: &Client, seed: &Song, exclude: &std::collections::HashSet<String>, count: usize) -> Vec<Song> {
+    let mut out: Vec<Song> = Vec::new();
+    let take = |songs: Vec<Song>, out: &mut Vec<Song>| {
+        for s in songs {
+            if out.len() >= count {
+                break;
+            }
+            if !exclude.contains(&s.id) && !out.iter().any(|o| o.id == s.id) {
+                out.push(s);
+            }
+        }
+    };
+    take(client.similar_songs(&seed.id, 50).unwrap_or_default(), &mut out);
+    if out.len() < count / 2
+        && let Some(artist) = seed.artist_id.as_deref()
+    {
+        take(client.similar_songs2(artist, 50).unwrap_or_default(), &mut out);
+    }
+    if out.len() < 5 {
+        take(client.random_songs(50).unwrap_or_default(), &mut out);
+    }
+    out
+}
+
 /// A song as a queue entry, with the small cover MPRIS shows.
 fn entry_for(song: Song) -> QueueEntry {
     QueueEntry {
@@ -2143,6 +2321,7 @@ fn entry_for(song: Song) -> QueueEntry {
             .as_deref()
             .map(|c| covers::file_url(&covers::path(c, 128))),
         song,
+        autoplay: false,
     }
 }
 
@@ -2346,6 +2525,7 @@ fn search_page(query: &str, found: crate::subsonic::Found) -> (String, Vec<Queue
                 .cover_art
                 .as_deref()
                 .map(|c| covers::file_url(&covers::path(c, 128))),
+            autoplay: false,
         })
         .collect();
     let json = json!({ "query": query, "songs": songs, "artists": artists, "albums": albums });
@@ -2391,6 +2571,7 @@ fn mixed_page(
             album_id: song.album_id.clone().unwrap_or_default(),
             album_name: song.album.clone(),
             cover: big_cover(song),
+            autoplay: false,
         })
         .collect();
     Ok((

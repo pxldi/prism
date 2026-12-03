@@ -439,6 +439,34 @@ impl Client {
             .map(|_| ())
     }
 
+    /// Songs like this one (OpenSubsonic/Subsonic getSimilarSongs).
+    pub fn similar_songs(&self, id: &str, count: u32) -> Result<Vec<Song>, String> {
+        self.song_list(
+            "getSimilarSongs",
+            "/similarSongs/song",
+            &[("id", id), ("count", &count.to_string())],
+        )
+    }
+
+    /// Songs like this artist's (getSimilarSongs2).
+    pub fn similar_songs2(&self, artist_id: &str, count: u32) -> Result<Vec<Song>, String> {
+        self.song_list(
+            "getSimilarSongs2",
+            "/similarSongs2/song",
+            &[("id", artist_id), ("count", &count.to_string())],
+        )
+    }
+
+    pub fn random_songs(&self, size: u32) -> Result<Vec<Song>, String> {
+        self.song_list("getRandomSongs", "/randomSongs/song", &[("size", &size.to_string())])
+    }
+
+    fn song_list(&self, method: &str, pointer: &str, params: &[(&str, &str)]) -> Result<Vec<Song>, String> {
+        let v = self.call(method, params)?;
+        let list = v.pointer(pointer).cloned().unwrap_or(Value::Array(vec![]));
+        serde_json::from_value(list).map_err(|e| format!("{method}: {e}"))
+    }
+
     /// Appends songs to the end of a playlist.
     pub fn add_to_playlist(&self, playlist_id: &str, song_ids: &[String]) -> Result<(), String> {
         let mut params: Vec<(&str, &str)> = vec![("playlistId", playlist_id)];
