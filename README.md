@@ -181,6 +181,11 @@ tools/install --pin
 - CI builds in an Arch Linux container and checks rustfmt, clippy, the unit
   tests and that commit subjects follow
   [Conventional Commits](https://www.conventionalcommits.org).
+- Pushing a tag `vX.Y.Z` builds a release: a tarball with the binary, the
+  desktop entry and the icons, and notes written by
+  [git-cliff](https://github.com/orhun/git-cliff) from the commits since the
+  previous tag (`cliff.toml`). `packaging/aur` holds the `PKGBUILD` for the
+  AUR package `prism-player`.
 
 ## Thanks and sources
 

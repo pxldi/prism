@@ -1,0 +1,78 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  # A tag push is ignored when the tagged commit carries a skip directive such
+  # as [skip ci]; dispatching by hand releases it without moving the tag.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to release (e.g. v0.2.0)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # Same toolchain as CI: Qt 6.12, KF6 and libmpv come from Arch.
+    container: archlinux:base-devel
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      CARGO_TERM_COLOR: always
+
+    steps:
+      - name: Install toolchain, libraries and release tools
+        run: >
+          pacman -Syu --noconfirm --needed
+          git rust clang cmake ninja pkgconf
+          qt6-base qt6-declarative qt6-shadertools qt6-svg qt6-tools
+          kwindowsystem mpv git-cliff github-cli
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+          # The notes are the commits since the previous tag, so git-cliff
+          # needs every tag and the history between them.
+          fetch-depth: 0
+
+      # The workspace belongs to another user than the container's root.
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Build
+        run: cargo build --release --locked
+
+      # The binary needs Qt 6, KF6 KWindowSystem and libmpv from the system,
+      # as on Arch; the desktop entry runs it from the PATH.
+      - name: Package
+        run: |
+          dir="prism-$TAG-x86_64"
+          install -Dm755 target/release/prism "$dir/bin/prism"
+          install -Dm644 data/dev.pxldi.prism.desktop "$dir/share/applications/dev.pxldi.prism.desktop"
+          for png in data/icons/hicolor/*/apps/dev.pxldi.prism.png; do
+            size="$(basename "$(dirname "$(dirname "$png")")")"
+            install -Dm644 "$png" "$dir/share/icons/hicolor/$size/apps/dev.pxldi.prism.png"
+          done
+          install -Dm644 LICENSE README.md -t "$dir"
+          tar --zstd -cf "$dir.tar.zst" "$dir"
+
+      # --current is the tag HEAD is on, which is the tag being released
+      # however the job started.
+      - name: Write release notes
+        run: git cliff --config cliff.toml --current --strip all > NOTES.md
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A release of only docs, CI or refactoring has nothing a listener
+          # would notice; git-cliff then prints no group heading.
+          if ! grep -q '^### ' NOTES.md; then
+            echo "Maintenance release: no user-facing changes." > NOTES.md
+          fi
+          gh release create "$TAG" --notes-file NOTES.md --title "$TAG" "prism-$TAG-x86_64.tar.zst"

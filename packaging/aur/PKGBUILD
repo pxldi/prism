@@ -1,0 +1,40 @@
+# Maintainer: pxldi
+# "prism" is taken on the AUR (an RTMP recaster), so the package is called
+# prism-player; the program is still prism.
+pkgname=prism-player
+_name=prism
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Music player for Subsonic servers with a Spotify-like layout and liquid glass, for KDE Plasma"
+arch=('x86_64')
+url="https://github.com/pxldi/prism"
+license=('GPL-3.0-or-later')
+depends=('qt6-base' 'qt6-declarative' 'qt6-svg' 'qt6-imageformats' 'qt6-wayland' 'kwindowsystem' 'mpv')
+makedepends=('rust' 'cargo' 'clang' 'cmake' 'ninja' 'pkgconf' 'qt6-shadertools' 'qt6-tools')
+conflicts=('prism')
+source=("$_name-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+    cd "$_name-$pkgver"
+    export RUSTUP_TOOLCHAIN=stable
+    cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+    cd "$_name-$pkgver"
+    export RUSTUP_TOOLCHAIN=stable
+    export CARGO_TARGET_DIR=target
+    cargo build --frozen --release
+}
+
+package() {
+    cd "$_name-$pkgver"
+    install -Dm755 target/release/prism "$pkgdir/usr/bin/prism"
+    install -Dm644 data/dev.pxldi.prism.desktop "$pkgdir/usr/share/applications/dev.pxldi.prism.desktop"
+    for png in data/icons/hicolor/*/apps/dev.pxldi.prism.png; do
+        size="$(basename "$(dirname "$(dirname "$png")")")"
+        install -Dm644 "$png" "$pkgdir/usr/share/icons/hicolor/$size/apps/dev.pxldi.prism.png"
+    done
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
