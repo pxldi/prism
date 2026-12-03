@@ -51,7 +51,7 @@ Item {
 
             Image {
                 anchors.horizontalCenter: parent.horizontalCenter
-                source: "qrc:/qt/qml/dev/pxldi/prism/icons/dev.pxldi.prism.svg"
+                source: "qrc:/qt/qml/dev/pxldi/prism/icons/dev.pxldi.prism.png"
                 sourceSize: Qt.size(176, 176)
                 width: 88; height: 88
             }

@@ -47,6 +47,7 @@ fn run_gui() {
     }
     bridge::qobject::use_alpha_buffer();
     let mut app = QGuiApplication::new();
+    bridge::qobject::set_app_icon();
     let mut engine = QQmlApplicationEngine::new();
 
     if let Some(engine) = engine.as_mut() {
