@@ -56,6 +56,7 @@ pub mod qobject {
         #[qproperty(i32, shot_scroll_from)]
         #[qproperty(bool, test_scroll)]
         #[qproperty(bool, test_play)]
+        #[qproperty(bool, frame_log)]
         #[qproperty(i32, window_width)]
         #[qproperty(i32, window_height)]
         // Playback
@@ -137,6 +138,7 @@ pub struct BackendRust {
     shot_scroll_from: i32,
     test_scroll: bool,
     test_play: bool,
+    frame_log: bool,
     window_width: i32,
     window_height: i32,
     playing: bool,
@@ -202,6 +204,7 @@ impl Default for BackendRust {
             shot_scroll_from: -1,
             test_scroll: std::env::var_os("PRISM_TEST_SCROLL").is_some(),
             test_play: std::env::var_os("PRISM_TEST_PLAY").is_some(),
+            frame_log: std::env::var_os("PRISM_FRAMELOG").is_some(),
             window_width: 1440,
             window_height: 900,
             playing: false,

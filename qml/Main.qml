@@ -483,6 +483,16 @@ Window {
         }
     }
 
+    // PRISM_FRAMELOG=1: one line per rendered frame with its duration, the
+    // scroll position and the top bar's state, to find dropped frames on a
+    // real screen. Keeps the window rendering every frame while on.
+    FrameAnimation {
+        running: Backend.frameLog
+        onTriggered: console.log("frame", (elapsedTime * 1000).toFixed(1), (frameTime * 1000).toFixed(2),
+            page.scrollY.toFixed(1), topBar.past ? 1 : 0, topBar.dock.toFixed(3),
+            (window.screen?.refreshRate ?? 0).toFixed(1))
+    }
+
     // During the play test: the position every frame for 1 s after the
     // seek, to see that the bar never shows the old time again.
     Timer { id: seekLog; interval: 1000 }
