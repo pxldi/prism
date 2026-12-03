@@ -40,6 +40,7 @@ pub mod qobject {
         #[qproperty(QColor, tint)]
         #[qproperty(QString, backdrop_style)]
         #[qproperty(QString, look)]
+        #[qproperty(QString, edge)]
         #[qproperty(QString, colors_json)]
         #[qproperty(QString, shot_path)]
         #[qproperty(i32, shot_delay)]
@@ -73,6 +74,7 @@ pub struct BackendRust {
     tint: QColor,
     backdrop_style: QString,
     look: QString,
+    edge: QString,
     colors_json: QString,
     shot_path: QString,
     shot_delay: i32,
@@ -97,6 +99,7 @@ impl Default for BackendRust {
             ),
             colors_json: QString::from(&colors_json(&p)),
             look: QString::from(&std::env::var("PRISM_LOOK").unwrap_or_else(|_| "floating".into())),
+            edge: QString::from(&std::env::var("PRISM_EDGE").unwrap_or_else(|_| "plain".into())),
             shot_path: QString::default(),
             shot_delay: 0,
             shot_scroll: 0,

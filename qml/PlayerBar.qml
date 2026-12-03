@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Effects
+import QtQuick.Layouts
 
 // Now playing, transport controls and volume. No playback yet: the bar shows
 // the first track of the open album so the layout can be judged.
@@ -7,101 +8,230 @@ GlassPanel {
     id: root
 
     property var album: null
-    property color accent
     readonly property var track: album?.tracks?.[0] ?? null
     property bool playing: false
     property real progress: 0.34
     property real volume: 0.7
-    // Capsule form for the floating layout: round cover, tighter controls.
+    // Capsule form for the floating layout: one row, round cover.
     property bool compact: false
     readonly property int inset: compact ? 10 : 12
     readonly property int thumbSize: height - inset * 2
 
     fill: Qt.rgba(1, 1, 1, 0.07)
 
-    // Left: cover, title, artist.
+    // Bar for the classic layout: three blocks across the full width.
     Item {
-        id: nowPlaying
-        anchors.left: parent.left
-        anchors.leftMargin: root.inset
-        anchors.verticalCenter: parent.verticalCenter
-        width: Math.min(parent.width * 0.3, 360)
-        height: root.thumbSize
+        anchors.fill: parent
+        visible: !root.compact
 
-        Image {
-            id: thumb
-            width: root.thumbSize; height: root.thumbSize
-            source: root.album?.cover ?? ""
-            sourceSize: Qt.size(120, 120)
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            visible: false
-        }
-        // Concentric with the panel: the bar's radius minus the inset, which
-        // makes the cover a circle in the capsule.
-        Rectangle {
-            id: thumbMask
-            width: root.thumbSize; height: root.thumbSize
-            radius: Math.max(6, root.radius - root.inset)
-            visible: false
-            layer.enabled: true
-        }
-        MultiEffect {
-            width: root.thumbSize; height: root.thumbSize
-            source: thumb
-            maskEnabled: true
-            maskSource: thumbMask
+        // Left: cover, title, artist.
+        Item {
+            id: nowPlaying
+            anchors.left: parent.left
+            anchors.leftMargin: root.inset
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.min(parent.width * 0.3, 360)
+            height: root.thumbSize
+
+            Image {
+                id: thumb
+                width: root.thumbSize; height: root.thumbSize
+                source: root.album?.cover ?? ""
+                sourceSize: Qt.size(120, 120)
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                visible: false
+            }
+            // Concentric with the panel: the bar's radius minus the inset, which
+            // makes the cover a circle in the capsule.
+            Rectangle {
+                id: thumbMask
+                width: root.thumbSize; height: root.thumbSize
+                radius: Math.max(6, root.radius - root.inset)
+                visible: false
+                layer.enabled: true
+            }
+            MultiEffect {
+                width: root.thumbSize; height: root.thumbSize
+                source: thumb
+                maskEnabled: true
+                maskSource: thumbMask
+            }
+
+            Column {
+                anchors.left: thumb.right
+                anchors.leftMargin: 14
+                anchors.right: heart.left
+                anchors.rightMargin: 8
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 3
+                Text {
+                    width: parent.width
+                    text: root.track?.title ?? ""
+                    color: Theme.text
+                    font.family: Theme.font
+                    font.pixelSize: 15
+                    font.weight: Font.Medium
+                    elide: Text.ElideRight
+                }
+                Text {
+                    width: parent.width
+                    text: root.track?.artist ?? ""
+                    color: Theme.textDim
+                    font.family: Theme.font
+                    font.pixelSize: 13
+                    elide: Text.ElideRight
+                }
+            }
+            IconButton {
+                id: heart
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                icon: Icons.heartOutline
+                iconSize: 19
+            }
         }
 
+        // Center: transport and progress.
         Column {
-            anchors.left: thumb.right
-            anchors.leftMargin: 14
-            anchors.right: heart.left
-            anchors.rightMargin: 8
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 3
-            Text {
-                width: parent.width
-                text: root.track?.title ?? ""
-                color: Theme.text
-                font.family: Theme.font
-                font.pixelSize: 15
-                font.weight: Font.Medium
-                elide: Text.ElideRight
-            }
-            Text {
-                width: parent.width
-                text: root.track?.artist ?? ""
-                color: Theme.textDim
-                font.family: Theme.font
-                font.pixelSize: 13
-                elide: Text.ElideRight
-            }
-        }
-        IconButton {
-            id: heart
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            icon: Icons.heartOutline
-            iconSize: 19
-        }
-    }
+            anchors.centerIn: parent
+            width: Math.min(parent.width * 0.4, 620)
+            spacing: 6
 
-    // Center: transport and progress.
-    Column {
-        anchors.centerIn: parent
-        width: Math.min(parent.width * 0.4, 620)
-        spacing: root.compact ? 2 : 6
+            Row {
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: 14
+                IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.shuffle; iconSize: 19 }
+                IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.prev; iconSize: 22 }
+                IconButton {
+                    width: 42; height: 42
+                    icon: root.playing ? Icons.pause : Icons.play
+                    iconSize: 22
+                    color: "#0b0b10"
+                    hoverColor: "#0b0b10"
+                    background: Theme.text
+                    hoverBackground: "white"
+                    hoverScale: 1.08
+                    onClicked: root.playing = !root.playing
+                }
+                IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.next; iconSize: 22 }
+                IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.repeat; iconSize: 19 }
+            }
+
+            Row {
+                width: parent.width
+                spacing: 10
+                Text {
+                    width: 40
+                    anchors.verticalCenter: parent.verticalCenter
+                    horizontalAlignment: Text.AlignRight
+                    text: Icons.duration((root.track?.duration ?? 0) * root.progress)
+                    color: Theme.textDim
+                    font.family: Theme.font
+                    font.pixelSize: 12
+                    font.features: { "tnum": 1 }
+                }
+                Slider {
+                    width: parent.width - 100
+                    anchors.verticalCenter: parent.verticalCenter
+                    value: root.progress
+                    accent: root.accent
+                    onMoved: v => root.progress = v
+                }
+                Text {
+                    width: 40
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: Icons.duration(root.track?.duration ?? 0)
+                    color: Theme.textDim
+                    font.family: Theme.font
+                    font.pixelSize: 12
+                    font.features: { "tnum": 1 }
+                }
+            }
+        }
+
+        // Right: queue and volume.
+        Row {
+            anchors.right: parent.right
+            anchors.rightMargin: 20
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 8
+            IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.queue; iconSize: 19 }
+            IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.volume; iconSize: 19 }
+            Slider {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 110
+                value: root.volume
+                accent: root.accent
+                onMoved: v => root.volume = v
+            }
+        }    }
+
+    // Pill for the floating layout: one row, everything on the same center
+    // line. The cover is a circle concentric with the capsule's ends.
+    RowLayout {
+        anchors.fill: parent
+        anchors.leftMargin: root.inset
+        anchors.rightMargin: root.height / 2 - 6
+        spacing: 0
+        visible: root.compact
+
+        Cover {
+            Layout.preferredWidth: root.thumbSize
+            Layout.preferredHeight: root.thumbSize
+            radius: root.thumbSize / 2
+        }
+
+        // Title and artist; the heart sits right after the longer of the two.
+        Item {
+            Layout.leftMargin: 12
+            Layout.preferredWidth: Math.min(titles.implicitWidth, 200) + 44
+            Layout.minimumWidth: 120
+            Layout.fillHeight: true
+
+            Column {
+                id: titles
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, parent.width - 44)
+                spacing: 2
+                Text {
+                    width: Math.min(implicitWidth, 200)
+                    text: root.track?.title ?? ""
+                    color: Theme.text
+                    font.family: Theme.font
+                    font.pixelSize: 15
+                    font.weight: Font.Medium
+                    elide: Text.ElideRight
+                }
+                Text {
+                    width: Math.min(implicitWidth, 200)
+                    text: root.track?.artist ?? ""
+                    color: Theme.textDim
+                    font.family: Theme.font
+                    font.pixelSize: 13
+                    elide: Text.ElideRight
+                }
+            }
+            IconButton {
+                anchors.left: titles.right
+                anchors.leftMargin: 6
+                anchors.verticalCenter: parent.verticalCenter
+                width: 32; height: 32
+                icon: Icons.heartOutline
+                iconSize: 18
+            }
+        }
+
+        Item { Layout.preferredWidth: 16 }
 
         Row {
-            anchors.horizontalCenter: parent.horizontalCenter
-            spacing: root.compact ? 8 : 14
-            IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.shuffle; iconSize: 19 }
-            IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.prev; iconSize: 22 }
+            spacing: 6
+            Layout.alignment: Qt.AlignVCenter
+            IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.prev; iconSize: 21 }
             IconButton {
-                width: root.compact ? 36 : 42; height: width
+                width: 40; height: 40
                 icon: root.playing ? Icons.pause : Icons.play
-                iconSize: 22
+                iconSize: 21
                 color: "#0b0b10"
                 hoverColor: "#0b0b10"
                 background: Theme.text
@@ -109,17 +239,16 @@ GlassPanel {
                 hoverScale: 1.08
                 onClicked: root.playing = !root.playing
             }
-            IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.next; iconSize: 22 }
-            IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.repeat; iconSize: 19 }
+            IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.next; iconSize: 21 }
         }
 
-        Row {
-            width: parent.width
+        // Progress takes the remaining width, times on both sides.
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: 18
+            Layout.rightMargin: 18
             spacing: 10
             Text {
-                width: 40
-                anchors.verticalCenter: parent.verticalCenter
-                horizontalAlignment: Text.AlignRight
                 text: Icons.duration((root.track?.duration ?? 0) * root.progress)
                 color: Theme.textDim
                 font.family: Theme.font
@@ -127,15 +256,12 @@ GlassPanel {
                 font.features: { "tnum": 1 }
             }
             Slider {
-                width: parent.width - 100
-                anchors.verticalCenter: parent.verticalCenter
+                Layout.fillWidth: true
                 value: root.progress
                 accent: root.accent
                 onMoved: v => root.progress = v
             }
             Text {
-                width: 40
-                anchors.verticalCenter: parent.verticalCenter
                 text: Icons.duration(root.track?.duration ?? 0)
                 color: Theme.textDim
                 font.family: Theme.font
@@ -143,22 +269,49 @@ GlassPanel {
                 font.features: { "tnum": 1 }
             }
         }
+
+        Row {
+            spacing: 2
+            Layout.alignment: Qt.AlignVCenter
+            IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.shuffle; iconSize: 18 }
+            IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.repeat; iconSize: 18 }
+            IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.queue; iconSize: 18 }
+            IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.volume; iconSize: 18 }
+            Slider {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 72
+                value: root.volume
+                accent: root.accent
+                onMoved: v => root.volume = v
+            }
+        }
     }
 
-    // Right: queue and volume.
-    Row {
-        anchors.right: parent.right
-        anchors.rightMargin: root.compact ? 26 : 20
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: 8
-        IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.queue; iconSize: 19 }
-        IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.volume; iconSize: 19 }
-        Slider {
-            anchors.verticalCenter: parent.verticalCenter
-            width: root.compact ? 80 : 110
-            value: root.volume
-            accent: root.accent
-            onMoved: v => root.volume = v
+    // Round-cornered cover thumbnail.
+    component Cover: Item {
+        id: coverItem
+        property real radius: 8
+        Image {
+            id: coverImg
+            anchors.fill: parent
+            source: root.album?.cover ?? ""
+            sourceSize: Qt.size(120, 120)
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            visible: false
+        }
+        Rectangle {
+            id: coverMask
+            anchors.fill: parent
+            radius: coverItem.radius
+            visible: false
+            layer.enabled: true
+        }
+        MultiEffect {
+            anchors.fill: parent
+            source: coverImg
+            maskEnabled: true
+            maskSource: coverMask
         }
     }
 

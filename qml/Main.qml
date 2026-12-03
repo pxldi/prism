@@ -18,12 +18,13 @@ Window {
     readonly property var albums: JSON.parse(Backend.albumsJson)
     readonly property var album: JSON.parse(Backend.albumJson)
     readonly property int sidebarWidth: Math.max(280, Math.min(360, width * 0.24))
-    // Ctrl+L cycles the layout: "classic" (bars to the edges), "floating"
-    // (islands with margins, capsule player) and "lens" (floating with
-    // refracting glass edges).
+    // Ctrl+L switches the layout: "classic" (bars to the edges) or
+    // "floating" (islands with margins, capsule player).
     property string look: Backend.look
     readonly property bool floating: look !== "classic"
-    readonly property bool lens: look === "lens"
+    // Ctrl+E cycles the glass edge, see GlassPanel.edge.
+    property string edge: Backend.edge
+    readonly property var coverColors: JSON.parse(Backend.colorsJson)
     readonly property int margin: floating ? 14 : Theme.gap
     readonly property real panelRadius: floating ? 26 : Theme.radius
     readonly property int playerHeight: floating ? 72 : 92
@@ -108,8 +109,10 @@ Window {
             // nothing needs hiding there.
             height: parent.height - (window.floating ? 0 : Theme.gap)
             gradient: Gradient {
+                // Nothing shows in the gap above the top bar once it is out.
                 GradientStop { position: 0.0; color: topBar.reveal > 0 ? "transparent" : "white" }
-                GradientStop { position: Theme.gap * 2 / gapMask.height; color: "white" }
+                GradientStop { position: window.margin / gapMask.height; color: topBar.reveal > 0 ? "transparent" : "white" }
+                GradientStop { position: (window.margin + 30) / gapMask.height; color: "white" }
                 // Scroll edge effect: in the floating layout the page fades
                 // out behind the capsule player instead of ending at a bar.
                 GradientStop {
@@ -145,9 +148,17 @@ Window {
     }
 
     Shortcut {
+        sequence: "Ctrl+E"
+        onActivated: {
+            const edges = ["plain", "grain", "prism", "aurora", "lens"];
+            window.edge = edges[(edges.indexOf(window.edge) + 1) % edges.length];
+        }
+    }
+
+    Shortcut {
         sequence: "Ctrl+L"
         onActivated: {
-            const looks = ["classic", "floating", "lens"];
+            const looks = ["classic", "floating"];
             window.look = looks[(looks.indexOf(window.look) + 1) % looks.length];
         }
     }
@@ -162,7 +173,8 @@ Window {
                                 : window.height - window.playerHeight - Theme.gap * 3
         backdrop: scene
         radius: window.panelRadius
-        lens: window.lens
+        edge: window.edge
+        coverColors: window.coverColors
         tintSource: window.panelTint
         albums: window.albums
         currentId: window.album?.id ?? ""
@@ -175,7 +187,9 @@ Window {
         id: topBar
         backdrop: scene
         tintSource: window.panelTint
-        lens: window.lens
+        edge: window.edge
+        accent: Backend.accent
+        coverColors: window.coverColors
         x: page.x + (window.floating ? 24 : 0)
         y: window.margin
         width: page.width - (window.floating ? 48 + window.margin : 0)
@@ -214,7 +228,8 @@ Window {
     PlayerBar {
         backdrop: scene
         tintSource: window.panelTint
-        lens: window.lens
+        edge: window.edge
+        coverColors: window.coverColors
         compact: window.floating
         // Floating: a capsule centered over the page.
         width: window.floating ? Math.min(page.width - 48 - window.margin, 900) : window.width - Theme.gap * 2

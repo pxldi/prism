@@ -8,7 +8,8 @@ Item {
     required property Item backdrop
     property Item tintSource: null
     property real radius: Theme.radius
-    property bool lens: false
+    property string edge: "plain"
+    property var coverColors: []
     // Concentric corners: an item inset by `inset` gets the panel's radius
     // minus the inset.
     readonly property real itemRadius: Math.max(6, radius - 8)
@@ -22,7 +23,9 @@ Item {
         backdrop: root.backdrop
         tintSource: root.tintSource
         radius: root.radius
-        lens: root.lens
+        edge: root.edge
+        accent: root.accent
+        coverColors: root.coverColors
         width: parent.width
         height: 112
 
@@ -50,7 +53,9 @@ Item {
         backdrop: root.backdrop
         tintSource: root.tintSource
         radius: root.radius
-        lens: root.lens
+        edge: root.edge
+        accent: root.accent
+        coverColors: root.coverColors
         anchors.top: nav.bottom
         anchors.topMargin: Theme.gap
         anchors.bottom: parent.bottom

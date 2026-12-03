@@ -17,7 +17,7 @@ fn main() {
         "qml/IconButton.qml",
     ];
 
-    let shaders = compile_shaders(&["lens.frag"]);
+    let shaders = compile_shaders(&["lens.frag", "edge.frag"]);
 
     // KWindowSystem ships no pkg-config file, only CMake config, so its
     // include path and library are named here directly.

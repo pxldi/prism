@@ -19,9 +19,15 @@ Item {
     // `backdrop`.
     property Item tintSource: null
     property real tintOpacity: 0.9
-    // Liquid-glass rim: the backdrop bends at the edges (shaders/lens.frag)
-    // and the flat 1px rim is replaced by a lit bevel.
-    property bool lens: false
+    // Edge treatment: "plain" (gradient hairline), "lens" (the backdrop
+    // bends at the edges, shaders/lens.frag), or one of the light modes in
+    // shaders/edge.frag: "grain", "prism", "aurora".
+    property string edge: "plain"
+    readonly property bool lens: edge === "lens"
+    readonly property int edgeMode: ({ grain: 1, prism: 2, aurora: 3 })[edge] ?? 0
+    // Cover colors for the edge light.
+    property color accent: "#788cff"
+    property var coverColors: []
     property real bezel: Math.min(22, radius + 6)
     property real refraction: 14
 
@@ -153,7 +159,7 @@ Item {
     }
     MultiEffect {
         anchors.fill: parent
-        visible: !root.lens
+        visible: root.edge === "plain"
         source: rimGradient
         maskEnabled: true
         maskSource: rim
@@ -169,6 +175,19 @@ Item {
             GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.07) }
             GradientStop { position: 0.4; color: Qt.rgba(1, 1, 1, 0.0) }
         }
+    }
+
+    ShaderEffect {
+        anchors.fill: parent
+        visible: root.edgeMode > 0
+        property size size: Qt.size(width, height)
+        property real radius: root.radius
+        property real mode: root.edgeMode
+        property color accent: root.accent
+        property color color0: root.coverColors[0] ?? root.accent
+        property color color1: root.coverColors[1] ?? root.accent
+        property color color2: root.coverColors[2] ?? root.accent
+        fragmentShader: "qrc:/qt/qml/dev/pxldi/prism/shaders/edge.frag.qsb"
     }
 
     Item {
