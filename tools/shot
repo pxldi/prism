@@ -17,6 +17,7 @@
 #   QUEUE=1          start with the queue panel open
 #   PLAY=1           play (the page's album, else the restored queue), silent
 #   BLUR=1           translucent window (the shot cannot show KWin's blur)
+#   ACCOUNT=demo     log in with the login stored by PRISM_ACCOUNT=demo prism login
 #   START=liked      open the liked songs instead (or START=playlist, artist, home)
 #   FROM=<px>        scroll here first, settle, then jump to SCROLL
 #   SETTLE=400       ms between scrolling and the shot (catch an animation midway)
@@ -92,6 +93,7 @@ PRISM_SEARCH="${SEARCH:-}" \
 PRISM_MENU="${MENU:-}" \
 PRISM_QUEUE="${QUEUE:-}" \
 PRISM_PLAY="${PLAY:-}" \
+PRISM_ACCOUNT="${ACCOUNT:-}" \
 PRISM_OPAQUE="$opaque" \
 PRISM_LOOK="${LOOK:-floating}" \
 PRISM_EDGE="${EDGE:-aurora}" \

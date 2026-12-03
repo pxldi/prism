@@ -15,6 +15,15 @@ pub struct Credentials {
     pub password: String,
 }
 
+/// PRISM_ACCOUNT keeps a second login under its own keyring entry, such as
+/// a sample account for screenshots, next to the everyday one.
+fn account() -> String {
+    match std::env::var("PRISM_ACCOUNT") {
+        Ok(name) if !name.trim().is_empty() => format!("{ACCOUNT}-{}", name.trim()),
+        _ => ACCOUNT.to_string(),
+    }
+}
+
 fn entry() -> Result<Entry, String> {
     static INIT: Once = Once::new();
     let mut err = None;
@@ -25,7 +34,7 @@ fn entry() -> Result<Entry, String> {
     if let Some(e) = err {
         return Err(e);
     }
-    Entry::new(SERVICE, ACCOUNT).map_err(|e| e.to_string())
+    Entry::new(SERVICE, &account()).map_err(|e| e.to_string())
 }
 
 /// The whole login is one JSON secret, so URL and username never land in a
