@@ -190,6 +190,14 @@ Item {
                         smooth: true
                         mipmap: true
                     }
+                    PlayButton {
+                        id: entryPlay
+                        anchors.fill: parent
+                        shown: entry.hovered
+                        kind: entry.modelData.kind
+                        itemId: entry.modelData.id
+                        radius: entry.artist ? width / 2 : 6
+                    }
                 }
 
                 Column {
@@ -223,7 +231,10 @@ Item {
 
                 TapHandler {
                     id: tap
-                    onTapped: root.itemClicked(entry.modelData.kind, entry.modelData.id)
+                    onTapped: point => {
+                        if (!entryPlay.hit(entry, point.position))
+                            root.itemClicked(entry.modelData.kind, entry.modelData.id);
+                    }
                 }
                 TapHandler {
                     acceptedButtons: Qt.RightButton

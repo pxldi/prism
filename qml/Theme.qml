@@ -13,8 +13,9 @@ QtObject {
     readonly property color glassFill: Qt.rgba(1, 1, 1, 0.055)
     readonly property color glassRimTop: Qt.rgba(1, 1, 1, 0.22)
     readonly property color glassRimBottom: Qt.rgba(1, 1, 1, 0.05)
-    readonly property color hover: Qt.rgba(1, 1, 1, 0.08)
-    readonly property color pressed: Qt.rgba(1, 1, 1, 0.13)
+    // Strong enough to see at a glance, like Spotify's.
+    readonly property color hover: Qt.rgba(1, 1, 1, 0.14)
+    readonly property color pressed: Qt.rgba(1, 1, 1, 0.2)
 
     readonly property real radius: 18
     readonly property real radiusSmall: 8

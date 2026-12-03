@@ -81,7 +81,24 @@ Item {
                         color: hover.hovered ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.08)
                         Behavior on color { ColorAnimation { duration: Theme.fast } }
                         HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: root.open(tile.modelData.kind, tile.modelData.id) }
+                        TapHandler {
+                            onTapped: point => {
+                                if (!tilePlay.hit(tile, point.position))
+                                    root.open(tile.modelData.kind, tile.modelData.id);
+                            }
+                        }
+                        PlayButton {
+                            id: tilePlay
+                            anchors.right: parent.right
+                            anchors.rightMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 36; height: 36
+                            round: true
+                            shown: hover.hovered
+                            kind: tile.modelData.kind
+                            itemId: tile.modelData.id
+                            z: 1
+                        }
                         TapHandler {
                             acceptedButtons: Qt.RightButton
                             onTapped: point => Menus.open(tile.modelData.kind, tile.modelData, tile,
@@ -105,7 +122,8 @@ Item {
                             anchors.left: tileArt.right
                             anchors.leftMargin: 12
                             anchors.right: parent.right
-                            anchors.rightMargin: 12
+                            // Makes room for the play button on hover.
+                            anchors.rightMargin: hover.hovered ? 60 : 12
                             anchors.verticalCenter: parent.verticalCenter
                             text: tile.modelData.name
                             color: Theme.text

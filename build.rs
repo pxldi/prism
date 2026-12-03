@@ -23,6 +23,7 @@ fn main() {
         "qml/SearchPage.qml",
         "qml/HomePage.qml",
         "qml/NavArrows.qml",
+        "qml/PlayButton.qml",
         "qml/ContextMenu.qml",
         "qml/ConfirmDialog.qml",
         "qml/LyricsPage.qml",

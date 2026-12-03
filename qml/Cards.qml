@@ -59,7 +59,12 @@ Column {
                 height: 236
                 readonly property bool hovered: hover.hovered
                 HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: root.opened(card.modelData.id) }
+                TapHandler {
+                    onTapped: point => {
+                        if (!cardPlay.hit(card, point.position))
+                            root.opened(card.modelData.id);
+                    }
+                }
                 TapHandler {
                     acceptedButtons: Qt.RightButton
                     onTapped: point => Menus.open(root.kind, card.modelData, card, point.position.x, point.position.y)
@@ -81,6 +86,16 @@ Column {
                     sourceSize: Qt.size(320, 320)
                     asynchronous: true
                     mipmap: true
+                }
+                PlayButton {
+                    id: cardPlay
+                    x: art.x + art.width - width - 8
+                    y: art.y + art.height - height - 8
+                    width: 46; height: 46
+                    round: true
+                    shown: card.hovered
+                    kind: root.kind
+                    itemId: card.modelData.id
                 }
                 Text {
                     x: 8
