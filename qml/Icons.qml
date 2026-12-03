@@ -27,6 +27,7 @@ QtObject {
     readonly property string repeatOne: "M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2zm-4-2V9h-1l-2 1v1h1.5v4z"
     readonly property string edit: "M4 17.25V20h2.75L17.8 8.95l-2.75-2.75zM20.7 6.04a1 1 0 0 0 0-1.41l-1.33-1.34a1 1 0 0 0-1.41 0l-1.05 1.05 2.75 2.75z"
     readonly property string trash: "M7 4V3h10v1h4v2H3V4zm-1 4h12l-1 13H7zm4 2v9h1.5v-9zm2.5 0v9H14v-9z"
+    readonly property string mic: "M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11z"
     readonly property string plus: "M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"
     readonly property string person: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-3.3 0-8 1.7-8 5v1h16v-1c0-3.3-4.7-5-8-5z"
     readonly property string disc: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 12.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7zm0-4.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"

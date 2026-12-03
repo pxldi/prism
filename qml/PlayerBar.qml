@@ -11,6 +11,8 @@ GlassPanel {
     property var album: null
     // The queue panel's state lives in Main; the bar only toggles it.
     property bool queueOpen: false
+    property bool lyricsOpen: false
+    signal toggleLyrics
     // A narrow pill (queue panel open, small window) drops the volume
     // slider first, then the times, so nothing spills out of the capsule.
     readonly property bool narrow: width < 820
@@ -204,6 +206,15 @@ GlassPanel {
             spacing: 8
             IconButton {
                 anchors.verticalCenter: parent.verticalCenter
+                icon: Icons.mic
+                active: root.lyricsOpen
+                activeColor: root.accent
+                showDot: true
+                onClicked: root.toggleLyrics()
+                iconSize: 19
+            }
+            IconButton {
+                anchors.verticalCenter: parent.verticalCenter
                 icon: Icons.queue
                 active: root.queueOpen
                 activeColor: root.accent
@@ -379,6 +390,15 @@ GlassPanel {
                 activeColor: root.accent
                 showDot: true
                 onClicked: Backend.cycleRepeat()
+                iconSize: 18
+            }
+            IconButton {
+                anchors.verticalCenter: parent.verticalCenter
+                icon: Icons.mic
+                active: root.lyricsOpen
+                activeColor: root.accent
+                showDot: true
+                onClicked: root.toggleLyrics()
                 iconSize: 18
             }
             IconButton {

@@ -64,6 +64,17 @@ Window {
         Backend.openHome();
         visit({ view: "home" });
     }
+    function openLyrics() {
+        view = "lyrics";
+        visit({ view: "lyrics" });
+    }
+    // The player's lyrics button: open them, or go back to where you were.
+    function toggleLyrics() {
+        if (view === "lyrics" && historyIndex > 0)
+            back();
+        else if (view !== "lyrics")
+            openLyrics();
+    }
     function openSearch() {
         view = "search";
         Qt.callLater(search.focusField);
@@ -87,7 +98,8 @@ Window {
 
     function scrollOf(view) {
         return view === "home" ? home.flickable.contentY
-             : view === "search" ? search.flickable.contentY : page.scrollY;
+             : view === "search" ? search.flickable.contentY
+             : view === "lyrics" ? lyricsPage.flickable.contentY : page.scrollY;
     }
     function samePlace(a, b) {
         return a && b && a.view === b.view && (a.view !== "page" || (a.kind === b.kind && a.id === b.id));
@@ -115,7 +127,8 @@ Window {
             view = target.view;
             if (target.view === "home")
                 Backend.openHome();
-            const f = target.view === "home" ? home.flickable : search.flickable;
+            const f = target.view === "home" ? home.flickable
+                    : target.view === "lyrics" ? lyricsPage.flickable : search.flickable;
             Qt.callLater(() => f.contentY = Math.min(target.scroll ?? 0, Math.max(0, f.contentHeight - f.height)));
         }
     }
@@ -222,6 +235,17 @@ Window {
                 library: window.library
                 accent: Backend.accent
                 onOpen: (kind, id) => window.openPage(kind, id)
+            }
+
+            LyricsPage {
+                id: lyricsPage
+                x: page.x
+                width: page.width
+                height: window.height
+                visible: window.view === "lyrics"
+                topInset: window.margin + 10
+                bottomInset: window.playerHeight + window.playerBottom + (window.floating ? 24 : 0)
+                accent: Backend.accent
             }
 
             SearchPage {
@@ -401,6 +425,8 @@ Window {
             accent: Backend.accent
             queueOpen: window.queueOpen
             onToggleQueue: window.queueOpen = !window.queueOpen
+            lyricsOpen: window.view === "lyrics"
+            onToggleLyrics: window.toggleLyrics()
         }
 
         QueuePanel {
@@ -421,7 +447,8 @@ Window {
         }
 
         ScrollBar {
-            flickable: window.view === "search" ? search.flickable : window.view === "home" ? home.flickable : page
+            flickable: window.view === "search" ? search.flickable : window.view === "home" ? home.flickable
+                     : window.view === "lyrics" ? lyricsPage.flickable : page
             x: page.x + page.width - width - (window.floating ? window.margin + 4 : 6)
             y: window.margin + topBar.barHeight + 8
             height: window.height - y - window.playerHeight - window.playerBottom - 16
@@ -947,6 +974,8 @@ Window {
             if (Backend.shotMenu === "confirm") {
                 confirm.ask(qsTr("Delete %1?").arg(window.album.name),
                             qsTr("This deletes the playlist on your server. It cannot be undone."), qsTr("Delete"), null);
+            } else if (Backend.shotMenu === "lyrics") {
+                window.openLyrics();
             } else if (Backend.shotMenu === "rename") {
                 page.renaming = true;
             } else if (Backend.shotMenu === "playlist") {
