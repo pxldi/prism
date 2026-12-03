@@ -50,8 +50,8 @@ pub fn from_image(bytes: &[u8]) -> Palette {
         let weight = if idx == 18 { 0.15 } else { 0.2 + s * v };
         let b = &mut buckets[idx];
         b.0 += weight;
-        for i in 0..3 {
-            b.1[i] += rgb[i] * weight;
+        for (sum, c) in b.1.iter_mut().zip(rgb) {
+            *sum += c * weight;
         }
     }
 

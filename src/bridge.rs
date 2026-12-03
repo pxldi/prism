@@ -635,14 +635,12 @@ impl qobject::Backend {
             rust.paused = true;
             rust.session.on_paused(true);
         }
-        if let Some(player) = rust.player.as_ref() {
-            if let Err(e) = player.load(&urls, first, resume.is_some()) {
-                drop(rust);
-                self.as_mut().set_status(QString::from(&e));
-                return;
-            }
+        if let Some(player) = rust.player.as_ref()
+            && let Err(e) = player.load(&urls, first, resume.is_some())
+        {
+            self.as_mut().set_status(QString::from(&e));
+            return;
         }
-        drop(rust);
         self.as_mut().set_queue_source(QString::from(&source));
         self.as_mut().publish_queue();
         self.save_state();
@@ -745,11 +743,11 @@ impl qobject::Backend {
         let url = |i: &usize| client.stream_url(&self.natural[*i].song.id);
         let before: Vec<String> = order[..target].iter().map(url).collect();
         let after: Vec<String> = order[target + 1..].iter().map(url).collect();
-        if let Some(player) = self.player.as_ref() {
-            if let Err(e) = player.rebuild_around_current(&before, &after) {
-                eprintln!("prism: shuffle: {e}");
-                return;
-            }
+        if let Some(player) = self.player.as_ref()
+            && let Err(e) = player.rebuild_around_current(&before, &after)
+        {
+            eprintln!("prism: shuffle: {e}");
+            return;
         }
         let queue: Vec<QueueEntry> = order.iter().map(|&i| self.natural[i].clone()).collect();
         let ids = queue.iter().map(|e| e.song.id.clone()).collect();
@@ -758,7 +756,6 @@ impl qobject::Backend {
         rust.queue = queue;
         rust.order = order;
         rust.reorder_target = Some(target as i64);
-        drop(rust);
         self.as_mut().set_queue_index(target as i32);
         self.as_mut().publish_queue();
     }
@@ -1095,14 +1092,14 @@ impl qobject::Backend {
             }
             PlayerEvent::Duration(d) => {
                 self.as_mut().set_duration(d);
-                if d > 0.0 {
-                    if let Some(p) = self.as_mut().rust_mut().pending_seek.take() {
-                        if let Some(player) = self.player.as_ref() {
-                            player.seek(p);
-                        }
-                        self.as_mut().rust_mut().seek_target = Some((p, std::time::Instant::now()));
-                        self.as_mut().set_position(p);
+                if d > 0.0
+                    && let Some(p) = self.as_mut().rust_mut().pending_seek.take()
+                {
+                    if let Some(player) = self.player.as_ref() {
+                        player.seek(p);
                     }
+                    self.as_mut().rust_mut().seek_target = Some((p, std::time::Instant::now()));
+                    self.as_mut().set_position(p);
                 }
                 self.as_mut().rust_mut().session.on_duration(d);
                 vec![]
