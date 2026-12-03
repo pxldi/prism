@@ -61,6 +61,7 @@ pub mod qobject {
         #[qproperty(bool, test_queue)]
         #[qproperty(bool, test_switch)]
         #[qproperty(bool, test_menu)]
+        #[qproperty(bool, test_playlist)]
         /// tools/shot: open the right-click menu before the shot.
         #[qproperty(QString, shot_menu)]
         #[qproperty(QString, start_search)]
@@ -93,6 +94,8 @@ pub mod qobject {
         /// A short message for the toast ("Added to queue"). `notice_count`
         /// goes up with each one, so the same text twice shows twice.
         #[qproperty(QString, notice)]
+        /// The logged-in user; only their own playlists can be edited.
+        #[qproperty(QString, username)]
         #[qproperty(i32, notice_count)]
         /// Goes up whenever a cover arrives, so bindings that asked
         /// `cover_url` for a missing cover ask again.
@@ -200,6 +203,22 @@ pub mod qobject {
         /// Appends the item's songs to a playlist on the server.
         #[qinvokable]
         fn add_to_playlist(self: Pin<&mut Backend>, playlist_id: &QString, kind: &QString, id: &QString);
+
+        /// Creates a playlist. With an item (`kind`, `id`) it holds that
+        /// item's songs; without, it is empty, named "My Playlist #N" and
+        /// opens. An empty `name` picks one.
+        #[qinvokable]
+        fn create_playlist(self: Pin<&mut Backend>, name: &QString, kind: &QString, id: &QString);
+
+        #[qinvokable]
+        fn rename_playlist(self: Pin<&mut Backend>, id: &QString, name: &QString);
+
+        #[qinvokable]
+        fn delete_playlist(self: Pin<&mut Backend>, id: &QString);
+
+        /// Removes the song at `index` from the playlist on screen.
+        #[qinvokable]
+        fn remove_from_playlist(self: Pin<&mut Backend>, id: &QString, index: i32);
     }
 
     impl cxx_qt::Threading for Backend {}
@@ -231,6 +250,7 @@ pub struct BackendRust {
     test_queue: bool,
     test_switch: bool,
     test_menu: bool,
+    test_playlist: bool,
     shot_menu: QString,
     start_search: QString,
     window_width: i32,
@@ -264,6 +284,7 @@ pub struct BackendRust {
     star_changes: QString,
     notice: QString,
     notice_count: i32,
+    username: QString,
     covers_version: i32,
     page_cover: QString,
     /// Covers being fetched, so a row asking twice does not fetch twice.
@@ -337,6 +358,7 @@ impl Default for BackendRust {
             test_queue: std::env::var_os("PRISM_TEST_QUEUE").is_some(),
             test_switch: std::env::var_os("PRISM_TEST_SWITCH").is_some(),
             test_menu: std::env::var_os("PRISM_TEST_MENU").is_some(),
+            test_playlist: std::env::var_os("PRISM_TEST_PLAYLIST").is_some(),
             shot_menu: QString::from(&std::env::var("PRISM_MENU").unwrap_or_default()),
             start_search: QString::from(&std::env::var("PRISM_SEARCH").unwrap_or_default()),
             window_width: 1440,
@@ -371,6 +393,7 @@ impl Default for BackendRust {
             star_changes: QString::from("{}"),
             notice: QString::default(),
             notice_count: 0,
+            username: QString::default(),
             covers_version: 0,
             page_cover: QString::default(),
             covers_pending: std::collections::HashSet::new(),
@@ -440,6 +463,7 @@ impl qobject::Backend {
                 Ok((client, library, first)) => {
                     let reports = spawn_reporter(client.clone());
                     this.as_mut().rust_mut().reports = Some(reports);
+                    this.as_mut().set_username(QString::from(client.username()));
                     this.as_mut().rust_mut().client = Some(client);
                     this.as_mut().restore_queue();
                     this.as_mut().set_library_json(QString::from(&library));
@@ -1123,6 +1147,122 @@ impl qobject::Backend {
                     }
                 }
                 Err(e) => this.as_mut().notify(&format!("Could not add to {name}: {e}")),
+            })
+            .ok();
+        });
+    }
+
+    fn create_playlist(self: Pin<&mut Self>, name: &QString, kind: &QString, id: &QString) {
+        let Some(client) = self.client.clone() else { return };
+        let (kind, id) = (kind.to_string(), id.to_string());
+        let empty = kind.is_empty();
+        let name = match name.to_string().trim() {
+            "" if empty => {
+                let mine = serde_json::from_str::<serde_json::Value>(&self.library_json.to_string())
+                    .ok()
+                    .and_then(|v| v.as_array().cloned())
+                    .unwrap_or_default()
+                    .iter()
+                    .filter(|i| i["kind"] == "playlist" && i["by"] == client.username())
+                    .count();
+                format!("My Playlist #{}", mine + 1)
+            }
+            "" => "New playlist".to_string(),
+            n => n.to_string(),
+        };
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let result = (|| {
+                let songs = if empty {
+                    vec![]
+                } else {
+                    fetch_entries(&client, &kind, &id)?
+                };
+                let ids: Vec<String> = songs.iter().map(|e| e.song.id.clone()).collect();
+                let created = client.create_playlist(&name, &ids)?;
+                // Without an id in the answer, the newest playlist of that
+                // name is the one just made.
+                let created = match created {
+                    Some(id) => Some(id),
+                    None => client
+                        .playlists()?
+                        .into_iter()
+                        .filter(|p| p.name == name)
+                        .max_by(|a, b| a.created.cmp(&b.created))
+                        .map(|p| p.id),
+                };
+                Ok::<_, String>((created, ids.len()))
+            })();
+            qt.queue(move |mut this| match result {
+                Ok((created, n)) => {
+                    this.as_mut().reload_library();
+                    if empty {
+                        this.as_mut().notify(&format!("Created {name}"));
+                        if let Some(id) = created {
+                            this.open_playlist(&QString::from(&id));
+                        }
+                    } else {
+                        let what = if n == 1 {
+                            "1 song".to_string()
+                        } else {
+                            format!("{n} songs")
+                        };
+                        this.as_mut().notify(&format!("Added {what} to {name}"));
+                    }
+                }
+                Err(e) => this.as_mut().notify(&format!("Could not create the playlist: {e}")),
+            })
+            .ok();
+        });
+    }
+
+    fn rename_playlist(self: Pin<&mut Self>, id: &QString, name: &QString) {
+        let (id, name) = (id.to_string(), name.to_string().trim().to_string());
+        if name.is_empty() {
+            return;
+        }
+        self.edit_playlist(id.clone(), format!("Renamed to {name}"), move |c| {
+            c.rename_playlist(&id, &name)
+        });
+    }
+
+    fn delete_playlist(self: Pin<&mut Self>, id: &QString) {
+        let id = id.to_string();
+        let target = id.clone();
+        self.edit_playlist(id, "Deleted the playlist".into(), move |c| c.delete_playlist(&target));
+    }
+
+    fn remove_from_playlist(self: Pin<&mut Self>, id: &QString, index: i32) {
+        let Ok(index) = usize::try_from(index) else { return };
+        let id = id.to_string();
+        let target = id.clone();
+        self.edit_playlist(id, "Removed from the playlist".into(), move |c| {
+            c.remove_from_playlist(&target, index)
+        });
+    }
+
+    /// Runs a playlist change on the server, then reloads the library and,
+    /// if the playlist is on screen and still exists, its page.
+    fn edit_playlist(
+        self: Pin<&mut Self>,
+        id: String,
+        done: String,
+        change: impl FnOnce(&Client) -> Result<(), String> + Send + 'static,
+    ) {
+        let Some(client) = self.client.clone() else { return };
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let result = change(&client);
+            qt.queue(move |mut this| match result {
+                Ok(()) => {
+                    this.as_mut().notify(&done);
+                    this.as_mut().reload_library();
+                    let showing = this.shown.as_ref().is_some_and(|s| s.id == id);
+                    if showing && !done.starts_with("Deleted") {
+                        this.open_playlist(&QString::from(&id));
+                    }
+                }
+                Err(e) => this.as_mut().notify(&format!("Could not change the playlist: {e}")),
             })
             .ok();
         });

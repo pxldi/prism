@@ -406,6 +406,35 @@ impl Client {
         serde_json::from_value(song).map_err(|e| format!("getSong: {e}"))
     }
 
+    pub fn username(&self) -> &str {
+        &self.creds.username
+    }
+
+    /// Creates a playlist with these songs and returns its id. Servers
+    /// before OpenSubsonic answer without the playlist; then it is `None`.
+    pub fn create_playlist(&self, name: &str, song_ids: &[String]) -> Result<Option<String>, String> {
+        let mut params: Vec<(&str, &str)> = vec![("name", name)];
+        params.extend(song_ids.iter().map(|id| ("songId", id.as_str())));
+        let v = self.call("createPlaylist", &params)?;
+        Ok(v.pointer("/playlist/id").and_then(Value::as_str).map(str::to_string))
+    }
+
+    pub fn rename_playlist(&self, id: &str, name: &str) -> Result<(), String> {
+        self.call("updatePlaylist", &[("playlistId", id), ("name", name)])
+            .map(|_| ())
+    }
+
+    pub fn delete_playlist(&self, id: &str) -> Result<(), String> {
+        self.call("deletePlaylist", &[("id", id)]).map(|_| ())
+    }
+
+    /// Removes the song at `index` (0-based, in the playlist's order).
+    pub fn remove_from_playlist(&self, id: &str, index: usize) -> Result<(), String> {
+        let index = index.to_string();
+        self.call("updatePlaylist", &[("playlistId", id), ("songIndexToRemove", &index)])
+            .map(|_| ())
+    }
+
     /// Appends songs to the end of a playlist.
     pub fn add_to_playlist(&self, playlist_id: &str, song_ids: &[String]) -> Result<(), String> {
         let mut params: Vec<(&str, &str)> = vec![("playlistId", playlist_id)];
