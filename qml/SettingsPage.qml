@@ -1,0 +1,285 @@
+import QtQuick
+import dev.pxldi.prism
+
+// Settings: the account, playback, lyrics and the window. Every change
+// applies at once and is saved in the state file; the login stays in the
+// keyring.
+Item {
+    id: root
+
+    property int topInset: 0
+    property int bottomInset: 0
+    property color accent
+    property bool blurAvailable: false
+    readonly property alias flickable: list
+    property bool canGoBack: false
+    property bool canGoForward: false
+    signal goBack
+    signal goForward
+    signal logout
+
+    readonly property var devices: JSON.parse(Backend.audioDevicesJson)
+    onVisibleChanged: if (visible) Backend.listAudioDevices()
+
+    Flickable {
+        id: list
+        anchors.fill: parent
+        contentHeight: column.height
+        boundsBehavior: Flickable.StopAtBounds
+        interactive: false
+        clip: true
+
+        Column {
+            id: column
+            width: list.width
+            topPadding: root.topInset
+            spacing: 6
+
+            NavArrows {
+                x: 24
+                canGoBack: root.canGoBack
+                canGoForward: root.canGoForward
+                onGoBack: root.goBack()
+                onGoForward: root.goForward()
+            }
+            Text {
+                x: 32
+                topPadding: 16
+                bottomPadding: 8
+                text: qsTr("Settings")
+                color: Theme.text
+                font.family: Theme.font
+                font.pixelSize: 32
+                font.weight: Font.Black
+            }
+
+            Heading { text: qsTr("Account") }
+            Row {
+                x: 32
+                width: column.width - 64
+                spacing: 16
+                Column {
+                    width: parent.width - logoutButton.width - 16
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 2
+                    Text {
+                        width: parent.width
+                        text: Backend.username
+                        color: Theme.text
+                        font.family: Theme.font
+                        font.pixelSize: 15
+                        font.weight: Font.Bold
+                        elide: Text.ElideRight
+                    }
+                    Text {
+                        width: parent.width
+                        text: Backend.serverUrl
+                        color: Theme.textDim
+                        font.family: Theme.font
+                        font.pixelSize: 13
+                        elide: Text.ElideRight
+                    }
+                }
+                Pill {
+                    id: logoutButton
+                    label: qsTr("Log out")
+                    onClicked: root.logout()
+                }
+            }
+
+            Heading { text: qsTr("Playback") }
+            Label { text: qsTr("Volume leveling (ReplayGain)") }
+            Row {
+                x: 32
+                spacing: 8
+                Repeater {
+                    model: [
+                        { mode: "album", label: qsTr("Album") },
+                        { mode: "track", label: qsTr("Track") },
+                        { mode: "no", label: qsTr("Off") },
+                    ]
+                    Pill {
+                        required property var modelData
+                        label: modelData.label
+                        selected: Backend.replaygain === modelData.mode
+                        onClicked: Backend.setReplaygainMode(modelData.mode)
+                    }
+                }
+            }
+            Note { text: qsTr("Album keeps the loudness steps an album has between its songs; Track levels every song alike.") }
+
+            Label { text: qsTr("Output"); topPadding: 14 }
+            Repeater {
+                model: root.devices
+                Item {
+                    id: device
+                    required property var modelData
+                    x: 24
+                    width: column.width - 48
+                    height: 40
+                    readonly property bool selected: Backend.audioDevice === modelData.name
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 8
+                        color: deviceArea.containsMouse ? Theme.hover : "transparent"
+                    }
+                    Rectangle {
+                        x: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 16; height: 16; radius: 8
+                        color: "transparent"
+                        border.width: 2
+                        border.color: device.selected ? root.accent : Theme.textFaint
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: 8; height: 8; radius: 4
+                            visible: device.selected
+                            color: root.accent
+                        }
+                    }
+                    Text {
+                        x: 38
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - x - 10
+                        text: device.modelData.name === "auto" ? qsTr("Automatic") : device.modelData.description || device.modelData.name
+                        color: device.selected ? Theme.text : Theme.textDim
+                        font.family: Theme.font
+                        font.pixelSize: 14
+                        elide: Text.ElideRight
+                    }
+                    MouseArea {
+                        id: deviceArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: Backend.setOutputDevice(device.modelData.name)
+                    }
+                }
+            }
+
+            Heading { text: qsTr("Lyrics") }
+            Toggle {
+                label: qsTr("Look up lyrics the server does not have on LRCLIB")
+                checked: Backend.lrclib
+                onToggled: Backend.setLrclibEnabled(!Backend.lrclib)
+            }
+            Note { text: qsTr("Sends the song's title, artist and album to lrclib.net, only while the lyrics page is open.") }
+
+            Heading { text: qsTr("Window") }
+            Toggle {
+                label: qsTr("Translucent window")
+                checked: Backend.translucentWindow
+                enabled: root.blurAvailable
+                onToggled: Backend.setTranslucent(!Backend.translucentWindow)
+            }
+            Note {
+                text: root.blurAvailable ? qsTr("The desktop shows through, blurred by KWin.")
+                                         : qsTr("Needs KWin's Blur effect, which is off.")
+            }
+
+            Item { width: 1; height: root.bottomInset + 32 }
+        }
+    }
+
+    Item {
+        anchors.fill: list
+        SmoothScroll { flickable: list }
+    }
+
+    component Heading: Text {
+        x: 32
+        topPadding: 28
+        bottomPadding: 6
+        color: Theme.text
+        font.family: Theme.font
+        font.pixelSize: 20
+        font.weight: Font.Bold
+    }
+    component Label: Text {
+        x: 32
+        bottomPadding: 4
+        color: Theme.text
+        font.family: Theme.font
+        font.pixelSize: 14
+        font.weight: Font.Medium
+    }
+    component Note: Text {
+        x: 32
+        width: column.width - 64
+        topPadding: 2
+        color: Theme.textFaint
+        font.family: Theme.font
+        font.pixelSize: 12
+        wrapMode: Text.WordWrap
+    }
+    component Pill: Rectangle {
+        id: pill
+        property string label
+        property bool selected: false
+        signal clicked
+        width: pillText.implicitWidth + 28
+        height: 34
+        radius: 17
+        color: selected ? Qt.alpha(root.accent, 0.22)
+             : pillArea.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.07)
+        border.width: 1
+        border.color: selected ? Qt.alpha(root.accent, 0.45) : Qt.rgba(1, 1, 1, 0.08)
+        Behavior on color { ColorAnimation { duration: Theme.fast } }
+        Text {
+            id: pillText
+            anchors.centerIn: parent
+            text: pill.label
+            color: pill.selected ? Theme.text : Theme.textDim
+            font.family: Theme.font
+            font.pixelSize: 13
+            font.weight: Font.Medium
+        }
+        MouseArea {
+            id: pillArea
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: pill.clicked()
+        }
+    }
+    component Toggle: Item {
+        id: toggle
+        property string label
+        property bool checked: false
+        signal toggled
+        x: 32
+        width: column.width - 64
+        height: 36
+        opacity: enabled ? 1 : 0.45
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width - knobTrack.width - 16
+            text: toggle.label
+            color: Theme.text
+            font.family: Theme.font
+            font.pixelSize: 14
+            elide: Text.ElideRight
+        }
+        Rectangle {
+            id: knobTrack
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            width: 44; height: 24; radius: 12
+            color: toggle.checked ? root.accent : Qt.rgba(1, 1, 1, 0.18)
+            Behavior on color { ColorAnimation { duration: Theme.fast } }
+            Rectangle {
+                width: 18; height: 18; radius: 9
+                y: 3
+                x: toggle.checked ? parent.width - width - 3 : 3
+                color: "white"
+                Behavior on x { NumberAnimation { duration: Theme.fast; easing.type: Easing.OutQuad } }
+            }
+        }
+        MouseArea {
+            anchors.fill: parent
+            enabled: toggle.enabled
+            cursorShape: Qt.PointingHandCursor
+            onClicked: toggle.toggled()
+        }
+    }
+}

@@ -19,8 +19,11 @@ Window {
     color: "transparent"
 
     // Only where KWin blurs behind the window: without blur the desktop
-    // would show through sharp. Checked once at startup.
-    readonly property bool translucent: Backend.windowBlurAvailable()
+    // would show through sharp. Checked once at startup; Settings can turn
+    // it off.
+    readonly property bool blurAvailable: Backend.windowBlurAvailable()
+    readonly property bool translucent: blurAvailable && Backend.translucentWindow
+    onTranslucentChanged: Backend.enableWindowBlur(translucent, windowRadius)
 
     // Playlists, liked albums and liked artists, newest first.
     readonly property var library: JSON.parse(Backend.libraryJson)
@@ -75,6 +78,10 @@ Window {
         else if (view !== "lyrics")
             openLyrics();
     }
+    function openSettings() {
+        view = "settings";
+        visit({ view: "settings" });
+    }
     function openSearch() {
         view = "search";
         Qt.callLater(search.focusField);
@@ -99,7 +106,8 @@ Window {
     function scrollOf(view) {
         return view === "home" ? home.flickable.contentY
              : view === "search" ? search.flickable.contentY
-             : view === "lyrics" ? lyricsPage.flickable.contentY : page.scrollY;
+             : view === "lyrics" ? lyricsPage.flickable.contentY
+             : view === "settings" ? settingsPage.flickable.contentY : page.scrollY;
     }
     function samePlace(a, b) {
         return a && b && a.view === b.view && (a.view !== "page" || (a.kind === b.kind && a.id === b.id));
@@ -128,7 +136,8 @@ Window {
             if (target.view === "home")
                 Backend.openHome();
             const f = target.view === "home" ? home.flickable
-                    : target.view === "lyrics" ? lyricsPage.flickable : search.flickable;
+                    : target.view === "lyrics" ? lyricsPage.flickable
+                    : target.view === "settings" ? settingsPage.flickable : search.flickable;
             Qt.callLater(() => f.contentY = Math.min(target.scroll ?? 0, Math.max(0, f.contentHeight - f.height)));
         }
     }
@@ -237,6 +246,25 @@ Window {
                 library: window.library
                 accent: Backend.accent
                 onOpen: (kind, id) => window.openPage(kind, id)
+            }
+
+            SettingsPage {
+                id: settingsPage
+                x: page.x
+                width: page.width
+                height: window.height
+                visible: window.view === "settings"
+                topInset: window.margin + 10
+                bottomInset: window.playerHeight + window.playerBottom + (window.floating ? 24 : 0)
+                accent: Backend.accent
+                blurAvailable: window.blurAvailable
+                canGoBack: window.historyIndex > 0
+                canGoForward: window.historyIndex < window.history.length - 1
+                onGoBack: window.back()
+                onGoForward: window.forward()
+                onLogout: confirm.ask(qsTr("Log out?"),
+                    qsTr("Playback stops and the login is removed from your keyring."), qsTr("Log out"),
+                    () => Backend.logout())
             }
 
             LyricsPage {
@@ -399,6 +427,31 @@ Window {
             rightEdge: Math.min(windowButtons.x - 12, page.x + page.width - 24)
         }
 
+        // No login stored: the login page covers the app; the window
+        // buttons stay on top of it.
+        LoginPage {
+            anchors.fill: parent
+            visible: Backend.needsLogin
+            backdrop: scene
+            blurSource: sharedBlur
+            edge: window.edge
+            accent: Backend.accent
+            coverColors: window.coverColors
+        }
+
+        IconButton {
+            id: settingsButton
+            x: windowButtons.x - width - 8
+            y: windowButtons.y + (windowButtons.height - height) / 2
+            width: 36; height: 36
+            visible: !Backend.needsLogin
+            icon: Icons.settings
+            iconSize: 20
+            active: window.view === "settings"
+            activeColor: Backend.accent
+            onClicked: window.view === "settings" ? window.back() : window.openSettings()
+        }
+
         WindowButtons {
             id: windowButtons
             backdrop: scene
@@ -454,7 +507,8 @@ Window {
 
         ScrollBar {
             flickable: window.view === "search" ? search.flickable : window.view === "home" ? home.flickable
-                     : window.view === "lyrics" ? lyricsPage.flickable : page
+                     : window.view === "lyrics" ? lyricsPage.flickable
+                     : window.view === "settings" ? settingsPage.flickable : page
             x: page.x + page.width - width - (window.floating ? window.margin + 4 : 6)
             y: window.margin + topBar.barHeight + 8
             height: window.height - y - window.playerHeight - window.playerBottom - 16
@@ -619,6 +673,17 @@ Window {
                     window.openHome();
                 Backend.deletePlaylist(item.id);
             })
+    }
+    // A new login starts over at Home with a fresh history.
+    Connections {
+        target: Backend
+        function onNeedsLoginChanged() {
+            if (Backend.needsLogin)
+                return;
+            window.history = [];
+            window.historyIndex = -1;
+            window.openHome();
+        }
     }
     ConfirmDialog {
         id: confirm
@@ -997,6 +1062,8 @@ Window {
             if (Backend.shotMenu === "confirm") {
                 confirm.ask(qsTr("Delete %1?").arg(window.album.name),
                             qsTr("This deletes the playlist on your server. It cannot be undone."), qsTr("Delete"), null);
+            } else if (Backend.shotMenu === "settings") {
+                window.openSettings();
             } else if (Backend.shotMenu === "lyrics") {
                 window.openLyrics();
             } else if (Backend.shotMenu === "rename") {
