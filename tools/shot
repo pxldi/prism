@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Starts prism at a fixed window size, waits until the album has loaded,
+# saves one frame as PNG and quits.
+#
+#   tools/shot [out.png]
+#
+# Environment:
+#   SIZE=1440x900    window size
+#   SCROLL=0         scroll the page down this many pixels before the shot
+#   STYLE=mesh       backdrop style: mesh, soft, panels, header, black or full
+#   LOOK=floating    layout: classic or floating
+#   EDGE=aurora      glass edge: plain, grain, prism, aurora or lens
+#   ALBUM=0          open the n-th newest album
+#   FROM=<px>        scroll here first, settle, then jump to SCROLL
+#   SETTLE=400       ms between scrolling and the shot (catch an animation midway)
+#   DELAY=1500       ms to wait after loading finished (lets animations settle)
+#   BACKDROP=#1a1b22 color under the transparent window parts; "none" keeps alpha
+#   NOBUILD=1        skip cargo build
+#
+# The app runs inside its own headless KWin (kwin_wayland --virtual) on a
+# private D-Bus, so it gets a GPU context and the user's desktop stays
+# untouched. The QPA offscreen plugin would fall back to the software
+# renderer, which draws no MultiEffect at all. The app grabs its own scene,
+# so KWin's blur of the desktop is not in the shot.
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+out="${1:-$root/target/shots/prism.png}"
+mkdir -p "$(dirname "$out")"
+out="$(realpath -m "$out")"
+size="${SIZE:-1440x900}"
+
+if [[ -z "${NOBUILD:-}" ]]; then
+    cargo build --quiet --manifest-path "$root/Cargo.toml"
+fi
+
+raw="${out%.png}.raw.png"
+rm -f "$raw"
+
+socket="prism-shot-$$"
+w="${size%x*}"
+h="${size#*x}"
+# Room for the server-side title bar, so the window gets its full size.
+# dbus-run-session does not stop its child when it is killed, so the shell
+# inside writes KWin's own PID and the trap stops that.
+pidfile="$(mktemp)"
+dbus-run-session -- sh -c 'echo $$ > "$1"; shift; exec "$@"' sh "$pidfile" \
+    kwin_wayland --virtual --socket "$socket" \
+    --width "$((w + 64))" --height "$((h + 96))" >/dev/null 2>&1 &
+session=$!
+cleanup() {
+    [[ -s "$pidfile" ]] && kill "$(cat "$pidfile")" 2>/dev/null
+    wait "$session" 2>/dev/null || true
+    rm -f "$pidfile"
+}
+trap cleanup EXIT
+
+for _ in $(seq 1 100); do
+    [[ -S "$XDG_RUNTIME_DIR/$socket" ]] && break
+    sleep 0.05
+done
+
+WAYLAND_DISPLAY="$socket" \
+QT_QPA_PLATFORM=wayland \
+QT_FORCE_STDERR_LOGGING=1 \
+PRISM_SHOT="$raw" \
+PRISM_SHOT_DELAY="${DELAY:-1500}" \
+PRISM_SHOT_SCROLL="${SCROLL:-0}" \
+PRISM_SHOT_SETTLE="${SETTLE:-400}" \
+PRISM_SHOT_FROM="${FROM:--1}" \
+PRISM_SIZE="$size" \
+PRISM_BACKDROP="${STYLE:-mesh}" \
+PRISM_ALBUM="${ALBUM:-0}" \
+PRISM_LOOK="${LOOK:-floating}" \
+PRISM_EDGE="${EDGE:-aurora}" \
+    timeout 30 "$root/target/debug/prism" || true
+
+if [[ ! -f "$raw" ]]; then
+    echo "shot: no image written" >&2
+    exit 1
+fi
+
+if [[ "${BACKDROP:-#1a1b22}" == "none" ]]; then
+    mv "$raw" "$out"
+else
+    magick "$raw" -background "${BACKDROP:-#1a1b22}" -flatten "$out"
+    rm -f "$raw"
+fi
+echo "$out"

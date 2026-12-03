@@ -1,0 +1,41 @@
+pragma Singleton
+import QtQuick
+
+// 24x24 SVG paths and time formatting shared by the views.
+QtObject {
+    readonly property string play: "M8 5.14v13.72a1 1 0 0 0 1.52.85l10.6-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14z"
+    readonly property string pause: "M7 5h3.2v14H7zM13.8 5H17v14h-3.2z"
+    readonly property string next: "M6 6.5v11a.8.8 0 0 0 1.25.66L15 12.66a.8.8 0 0 0 0-1.32L7.25 5.84A.8.8 0 0 0 6 6.5zM16.5 6h2v12h-2z"
+    readonly property string prev: "M18 6.5v11a.8.8 0 0 1-1.25.66L9 12.66a.8.8 0 0 1 0-1.32l7.75-5.5A.8.8 0 0 1 18 6.5zM5.5 6h2v12h-2z"
+    readonly property string shuffle: "M10.59 9.17 5.41 4 4 5.41l5.17 5.17zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4zm.33 9.41-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04z"
+    readonly property string repeat: "M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z"
+    readonly property string heart: "M12 20.6l-1.45-1.32C5.4 14.36 2 11.28 2 7.5 2 4.42 4.42 2 7.5 2c1.74 0 3.41.81 4.5 2.09C13.09 2.81 14.76 2 16.5 2 19.58 2 22 4.42 22 7.5c0 3.78-3.4 6.86-8.55 11.54z"
+    readonly property string heartOutline: "M16.5 3c-1.74 0-3.41.81-4.5 2.09C10.91 3.81 9.24 3 7.5 3 4.42 3 2 5.42 2 8.5c0 3.78 3.4 6.86 8.55 11.54L12 21.35l1.45-1.32C18.6 15.36 22 12.28 22 8.5 22 5.42 19.58 3 16.5 3zm-4.4 15.55-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z"
+    readonly property string home: "M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"
+    readonly property string search: "M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"
+    readonly property string library: "M4 4h2.2v16H4zM9 4h2.2v16H9zM13.6 4.9l2.1-.7 4.9 15.1-2.1.7z"
+    readonly property string volume: "M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"
+    readonly property string clock: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"
+    readonly property string more: "M6 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"
+    readonly property string back: "M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z"
+    readonly property string forward: "M8.59 16.59 10 18l6-6-6-6-1.41 1.41L13.17 12z"
+    readonly property string minimize: "M6 11.25h12v1.5H6z"
+    readonly property string maximize: "M6.5 6.5h11v11h-11zM8 8v8h8V8z"
+    readonly property string restore: "M8.5 5h10.5v10.5h-2.5v-1.5h1V6.5H10v1H8.5zM5 8.5h10.5V19H5zm1.5 1.5v7.5H14V10z"
+    readonly property string close: "M7.05 6 6 7.05 10.95 12 6 16.95 7.05 18 12 13.05 16.95 18 18 16.95 13.05 12 18 7.05 16.95 6 12 10.95z"
+    readonly property string queue: "M3 6h12v2H3zm0 5h12v2H3zm0 5h8v2H3zm14-5v8.2a2.5 2.5 0 1 0 2 2.45V13h3v-2z"
+
+    function duration(seconds) {
+        if (!seconds || seconds < 0)
+            return "0:00";
+        var m = Math.floor(seconds / 60);
+        var s = Math.floor(seconds % 60);
+        return m + ":" + (s < 10 ? "0" : "") + s;
+    }
+
+    function longDuration(seconds) {
+        var h = Math.floor(seconds / 3600);
+        var m = Math.round((seconds % 3600) / 60);
+        return h > 0 ? h + " hr " + m + " min" : m + " min";
+    }
+}

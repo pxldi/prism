@@ -1,0 +1,195 @@
+//! Read-only Subsonic client (blocking; callers run it off the GUI thread).
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::credentials::Credentials;
+
+const API_VERSION: &str = "1.16.1";
+const CLIENT: &str = "prism";
+
+pub struct Client {
+    creds: Credentials,
+    http: reqwest::blocking::Client,
+    /// Aurral rejects token auth until the account has logged in with a
+    /// password once, so after the first such refusal we send `p=enc:`.
+    plain_password: AtomicBool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlbumSummary {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub artist: String,
+    pub cover_art: Option<String>,
+    pub year: Option<i32>,
+    #[serde(default)]
+    pub song_count: i32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Song {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub artist: String,
+    pub track: Option<i32>,
+    pub disc_number: Option<i32>,
+    #[serde(default)]
+    pub duration: i32,
+    pub suffix: Option<String>,
+    pub bit_rate: Option<i32>,
+    pub starred: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Album {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub artist: String,
+    pub cover_art: Option<String>,
+    pub year: Option<i32>,
+    pub genre: Option<String>,
+    #[serde(default)]
+    pub duration: i32,
+    #[serde(default)]
+    pub song: Vec<Song>,
+}
+
+impl Client {
+    pub fn new(creds: Credentials) -> Self {
+        let http = reqwest::blocking::Client::builder()
+            .timeout(Duration::from_secs(20))
+            .user_agent(concat!("prism/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .expect("HTTP client");
+        Self { creds, http, plain_password: AtomicBool::new(false) }
+    }
+
+    fn auth_params(&self) -> Vec<(&'static str, String)> {
+        let mut params = vec![
+            ("u", self.creds.username.clone()),
+            ("v", API_VERSION.to_string()),
+            ("c", CLIENT.to_string()),
+            ("f", "json".to_string()),
+        ];
+        if self.plain_password.load(Ordering::Relaxed) {
+            let hex: String = self.creds.password.bytes().map(|b| format!("{b:02x}")).collect();
+            params.push(("p", format!("enc:{hex}")));
+        } else {
+            let mut salt = [0u8; 8];
+            getrandom::fill(&mut salt).expect("random salt");
+            let salt: String = salt.iter().map(|b| format!("{b:02x}")).collect();
+            let token = md5::compute(format!("{}{}", self.creds.password, salt));
+            params.push(("t", format!("{token:x}")));
+            params.push(("s", salt));
+        }
+        params
+    }
+
+    fn endpoint(&self, method: &str) -> String {
+        format!("{}/rest/{method}", self.creds.url.trim_end_matches('/'))
+    }
+
+    fn call(&self, method: &str, extra: &[(&str, &str)]) -> Result<Value, String> {
+        match self.call_once(method, extra) {
+            // 40 wrong credentials, 41 token auth not supported. Aurral answers
+            // 40 to a token it cannot check, so retry once with the password.
+            Err(ApiError::Subsonic(code, _))
+                if (code == 40 || code == 41) && !self.plain_password.load(Ordering::Relaxed) =>
+            {
+                self.plain_password.store(true, Ordering::Relaxed);
+                self.call_once(method, extra).map_err(|e| e.to_string())
+            }
+            other => other.map_err(|e| e.to_string()),
+        }
+    }
+
+    fn call_once(&self, method: &str, extra: &[(&str, &str)]) -> Result<Value, ApiError> {
+        let resp = self
+            .http
+            .get(self.endpoint(method))
+            .query(&self.auth_params())
+            .query(extra)
+            .send()
+            .map_err(|e| ApiError::Http(without_query(e)))?;
+        let status = resp.status();
+        let mut body: Value = resp
+            .json()
+            .map_err(|e| ApiError::Http(format!("{method}: HTTP {status}, {}", without_query(e))))?;
+        let inner = body
+            .get_mut("subsonic-response")
+            .map(Value::take)
+            .ok_or_else(|| ApiError::Http(format!("{method}: no subsonic-response")))?;
+        if inner.get("status").and_then(Value::as_str) != Some("ok") {
+            let code = inner.pointer("/error/code").and_then(Value::as_i64).unwrap_or(0);
+            let msg = inner.pointer("/error/message").and_then(Value::as_str).unwrap_or("").to_string();
+            return Err(ApiError::Subsonic(code, msg));
+        }
+        Ok(inner)
+    }
+
+    pub fn ping(&self) -> Result<(), String> {
+        self.call("ping", &[]).map(|_| ())
+    }
+
+    pub fn album_list(&self, kind: &str, size: u32) -> Result<Vec<AlbumSummary>, String> {
+        let size = size.to_string();
+        let v = self.call("getAlbumList2", &[("type", kind), ("size", &size)])?;
+        let list = v.pointer("/albumList2/album").cloned().unwrap_or(Value::Array(vec![]));
+        serde_json::from_value(list).map_err(|e| format!("getAlbumList2: {e}"))
+    }
+
+    pub fn album(&self, id: &str) -> Result<Album, String> {
+        let v = self.call("getAlbum", &[("id", id)])?;
+        let album = v.get("album").cloned().ok_or("getAlbum: no album")?;
+        serde_json::from_value(album).map_err(|e| format!("getAlbum: {e}"))
+    }
+
+    pub fn cover_art(&self, id: &str, size: u32) -> Result<Vec<u8>, String> {
+        let size = size.to_string();
+        let resp = self
+            .http
+            .get(self.endpoint("getCoverArt"))
+            .query(&self.auth_params())
+            .query(&[("id", id), ("size", size.as_str())])
+            .send()
+            .map_err(without_query)?;
+        let is_image = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|ct| ct.starts_with("image/"));
+        if !resp.status().is_success() || !is_image {
+            return Err(format!("getCoverArt {id}: HTTP {}", resp.status()));
+        }
+        resp.bytes().map(|b| b.to_vec()).map_err(without_query)
+    }
+}
+
+enum ApiError {
+    Http(String),
+    Subsonic(i64, String),
+}
+
+impl std::fmt::Display for ApiError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ApiError::Http(m) => f.write_str(m),
+            ApiError::Subsonic(code, m) => write!(f, "server error {code}: {m}"),
+        }
+    }
+}
+
+/// reqwest errors print the full URL, and ours carries the token or password.
+fn without_query(e: reqwest::Error) -> String {
+    e.without_url().to_string()
+}
