@@ -184,7 +184,8 @@ tools/install --pin
 - Pushing a tag `vX.Y.Z` builds a release: a tarball with the binary, the
   desktop entry and the icons, and notes written by
   [git-cliff](https://github.com/orhun/git-cliff) from the commits since the
-  previous tag (`cliff.toml`).
+  previous tag (`cliff.toml`). Notes in `docs/releases/vX.Y.Z.md` are used
+  instead when that file exists.
 
 ## Thanks and sources
 
