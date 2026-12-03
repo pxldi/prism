@@ -1,4 +1,8 @@
-# prism
+<p align="center">
+  <img src="data/icons/dev.pxldi.prism.svg" width="168" alt="prism icon">
+</p>
+
+<h1 align="center">prism</h1>
 
 A music player for Subsonic servers on the Linux desktop. It looks like
 Spotify, with panels of frosted glass over a backdrop drawn from the cover's
@@ -120,6 +124,15 @@ target/release/prism
 
 `prism check` tests the login. `prism api <method> [key=value ...]` prints a
 read-only API call's answer, which helps when a server behaves differently.
+
+To start prism from the launcher, with its icon in the task bar, install
+the desktop entry and the icon:
+
+```sh
+install -Dm755 target/release/prism ~/.local/bin/prism
+install -Dm644 data/dev.pxldi.prism.desktop ~/.local/share/applications/dev.pxldi.prism.desktop
+install -Dm644 data/icons/dev.pxldi.prism.svg ~/.local/share/icons/hicolor/scalable/apps/dev.pxldi.prism.svg
+```
 
 ## Development
 
