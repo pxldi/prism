@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Builds prism in release mode and installs it for the current user: the
+# binary to ~/.local/bin, the desktop entry and the icon under ~/.local/share.
+#
+#   tools/install          build and install
+#   tools/install --pin    also pin prism to the task bar on the primary
+#                          screen (Plasma's icon task manager)
+set -euo pipefail
+
+root="$(dirname "$(readlink -f "$0")")/.."
+pin=false
+[[ "${1:-}" == "--pin" ]] && pin=true
+
+cargo build --release --locked --manifest-path "$root/Cargo.toml"
+
+bin="$HOME/.local/bin/prism"
+apps="$HOME/.local/share/applications"
+icons="$HOME/.local/share/icons/hicolor/scalable/apps"
+install -Dm755 "$root/target/release/prism" "$bin"
+install -Dm644 "$root/data/icons/dev.pxldi.prism.svg" "$icons/dev.pxldi.prism.svg"
+# The full path: ~/.local/bin is not always on the PATH the desktop
+# launches apps with.
+mkdir -p "$apps"
+sed "s|^Exec=prism|Exec=$bin|" "$root/data/dev.pxldi.prism.desktop" > "$apps/dev.pxldi.prism.desktop"
+
+# Let menus and the launcher find the new entry and icon.
+command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 >/dev/null 2>&1 || true
+command -v update-desktop-database >/dev/null && update-desktop-database -q "$apps" || true
+touch "$HOME/.local/share/icons/hicolor"
+
+echo "installed $bin"
+
+if $pin; then
+    # Plasma's scripting API: add the launcher to the icon task manager on
+    # the primary screen's panel, unless it is there already.
+    qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript '
+        var entry = "applications:dev.pxldi.prism.desktop";
+        var panel = panels().filter(function (p) { return p.screen === 0; })[0] || panels()[0];
+        var tasks = panel ? panel.widgets().filter(function (w) {
+            return w.type === "org.kde.plasma.icontasks" || w.type === "org.kde.plasma.taskmanager";
+        })[0] : null;
+        if (!tasks) {
+            print("no task manager found");
+        } else {
+            tasks.currentConfigGroup = ["General"];
+            var launchers = String(tasks.readConfig("launchers") || "").split(",").filter(function (l) { return l; });
+            if (launchers.indexOf(entry) < 0) {
+                launchers.push(entry);
+                tasks.writeConfig("launchers", launchers);
+                tasks.reloadConfig();
+                print("pinned");
+            } else {
+                print("already pinned");
+            }
+        }'
+    echo
+fi
