@@ -130,20 +130,32 @@ ListView {
                 font.pixelSize: 14
                 font.weight: Font.Medium
             }
+            // The title shrinks until it fits one line, down to 32 px; only
+            // then it wraps. Qt's fontSizeMode kept the height of the wrapped
+            // text after shrinking it to one line, which left a gap.
             Text {
+                id: title
+                readonly property int base: text.length > 34 ? 40 : (text.length > 18 ? 56 : 80)
                 width: parent.width
                 text: root.album?.name ?? ""
                 color: Theme.text
                 font.family: Theme.font
                 font.weight: Font.Black
                 font.letterSpacing: -1.5
-                font.pixelSize: text.length > 34 ? 40 : (text.length > 18 ? 56 : 80)
-                fontSizeMode: Text.HorizontalFit
-                minimumPixelSize: 32
+                font.pixelSize: Math.max(32, Math.min(base, Math.floor(base * 0.97 * width
+                                                                       / Math.max(1, titleWidth.advanceWidth))))
                 maximumLineCount: 2
                 wrapMode: Text.WordWrap
                 elide: Text.ElideRight
                 lineHeight: 0.95
+                TextMetrics {
+                    id: titleWidth
+                    font.family: Theme.font
+                    font.weight: Font.Black
+                    font.letterSpacing: -1.5
+                    font.pixelSize: title.base
+                    text: title.text
+                }
             }
             Row {
                 spacing: 6
