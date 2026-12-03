@@ -1922,7 +1922,13 @@ fn album_label(types: &[String]) -> &'static str {
 fn load_library() -> Result<Library, String> {
     let creds = credentials::load()?.ok_or("No server login stored. Run `prism login`.")?;
     let client = Arc::new(Client::new(creds));
-    let playlists = client.playlists()?;
+    // getPlaylists also lists other users' public playlists (Aurral makes
+    // new ones public); the library holds only your own, like Spotify's.
+    let playlists: Vec<_> = client
+        .playlists()?
+        .into_iter()
+        .filter(|p| p.owner.is_empty() || p.owner.eq_ignore_ascii_case(client.username()))
+        .collect();
     let starred = client.starred()?;
 
     let mut items: Vec<LibraryItem> = Vec::new();
