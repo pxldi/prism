@@ -1096,7 +1096,9 @@ Window {
             // progress, and come back once it plays.
             if (Backend.shotPlay && !started) {
                 started = true;
-                if (window.view === "page")
+                if (Backend.shotSong !== "")
+                    Backend.playItem("song", Backend.shotSong);
+                else if (window.view === "page")
                     Backend.playAlbum(2);
                 else
                     Backend.togglePause();
