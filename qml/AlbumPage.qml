@@ -43,7 +43,7 @@ ListView {
         id: head
         width: root.width
         height: root.headerHeight + root.actionsHeight + 50
-        readonly property bool coverReady: cover.status === Image.Ready
+        readonly property bool coverReady: cover.ready
 
         Row {
             x: 24
@@ -82,30 +82,12 @@ ListView {
                 color: Qt.rgba(0, 0, 0, 0.5)
             }
 
-            Image {
+            RoundImage {
                 id: cover
                 anchors.fill: parent
-                source: root.liked ? "" : (root.album?.cover ?? "")
-                fillMode: Image.PreserveAspectCrop
-                sourceSize: Qt.size(464, 464)
-                asynchronous: true
-                visible: false
-            }
-            Rectangle {
-                id: coverMask
-                anchors.fill: parent
-                radius: 12
-                visible: false
-                layer.enabled: true
-            }
-            MultiEffect {
-                anchors.fill: parent
                 visible: !root.liked
-                source: cover
-                maskEnabled: true
-                maskSource: coverMask
-                opacity: cover.status === Image.Ready ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: Theme.medium } }
+                radius: 12
+                source: root.liked ? "" : (root.album?.cover ?? "")
             }
 
             // Liked songs: a tile in the page's colors with a heart.

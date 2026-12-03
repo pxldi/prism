@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 
 // Navigation on top, the album library below.
 Item {
@@ -157,34 +156,10 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     width: 48; height: 48
 
-                    Rectangle {
+                    RoundImage {
                         anchors.fill: parent
                         radius: 6
-                        color: Qt.rgba(1, 1, 1, 0.08)
-                    }
-                    Image {
-                        id: img
-                        anchors.fill: parent
                         source: entry.modelData.cover ?? ""
-                        sourceSize: Qt.size(96, 96)
-                        fillMode: Image.PreserveAspectCrop
-                        asynchronous: true
-                        visible: false
-                    }
-                    Rectangle {
-                        id: thumbMask
-                        anchors.fill: parent
-                        radius: 6
-                        visible: false
-                        layer.enabled: true
-                    }
-                    MultiEffect {
-                        anchors.fill: parent
-                        source: img
-                        maskEnabled: true
-                        maskSource: thumbMask
-                        opacity: img.status === Image.Ready ? 1 : 0
-                        Behavior on opacity { NumberAnimation { duration: Theme.medium } }
                     }
                 }
 

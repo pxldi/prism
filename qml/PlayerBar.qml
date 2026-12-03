@@ -40,32 +40,13 @@ GlassPanel {
             width: Math.min(parent.width * 0.3, 360)
             height: root.thumbSize
 
-            Image {
+            // Concentric with the panel: the bar's radius minus the inset.
+            RoundImage {
                 id: thumb
                 width: root.thumbSize
                 height: root.thumbSize
-                source: root.track?.cover ?? ""
-                sourceSize: Qt.size(120, 120)
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-                visible: false
-            }
-            // Concentric with the panel: the bar's radius minus the inset, which
-            // makes the cover a circle in the capsule.
-            Rectangle {
-                id: thumbMask
-                width: root.thumbSize
-                height: root.thumbSize
                 radius: Math.max(6, root.radius - root.inset)
-                visible: false
-                layer.enabled: true
-            }
-            MultiEffect {
-                width: root.thumbSize
-                height: root.thumbSize
-                source: thumb
-                maskEnabled: true
-                maskSource: thumbMask
+                source: root.track?.cover ?? ""
             }
 
             Column {
@@ -93,12 +74,10 @@ GlassPanel {
                     elide: Text.ElideRight
                 }
             }
-            IconButton {
+            LikeButton {
                 id: heart
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                icon: Icons.heartOutline
-                iconSize: 19
             }
         }
 
@@ -225,26 +204,30 @@ GlassPanel {
         spacing: 0
         visible: root.compact
 
-        Cover {
+        // A circle, concentric with the capsule's round ends.
+        RoundImage {
             Layout.preferredWidth: root.thumbSize
             Layout.preferredHeight: root.thumbSize
             radius: root.thumbSize / 2
+            source: root.track?.cover ?? ""
         }
 
-        // Title and artist; the heart sits right after the longer of the two.
+        // Title and artist in a block of fixed width, so the heart keeps
+        // its place at the block's right edge whatever the title's length.
         Item {
             Layout.leftMargin: 12
-            Layout.preferredWidth: Math.min(titles.implicitWidth, 200) + 44
-            Layout.minimumWidth: 120
+            Layout.preferredWidth: 232
+            Layout.minimumWidth: 160
             Layout.fillHeight: true
 
             Column {
-                id: titles
+                anchors.left: parent.left
+                anchors.right: pillHeart.left
+                anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(implicitWidth, parent.width - 44)
                 spacing: 2
                 Text {
-                    width: Math.min(implicitWidth, 200)
+                    width: parent.width
                     text: root.track?.title ?? qsTr("Nothing playing")
                     color: Theme.text
                     font.family: Theme.font
@@ -253,7 +236,7 @@ GlassPanel {
                     elide: Text.ElideRight
                 }
                 Text {
-                    width: Math.min(implicitWidth, 200)
+                    width: parent.width
                     text: root.track?.artist ?? ""
                     color: Theme.textDim
                     font.family: Theme.font
@@ -261,14 +244,10 @@ GlassPanel {
                     elide: Text.ElideRight
                 }
             }
-            IconButton {
-                anchors.left: titles.right
-                anchors.leftMargin: 6
+            LikeButton {
+                id: pillHeart
+                anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                width: 32
-                height: 32
-                icon: Icons.heartOutline
-                iconSize: 18
             }
         }
 
@@ -377,32 +356,23 @@ GlassPanel {
         }
     }
 
-    // Round-cornered cover thumbnail.
-    component Cover: Item {
-        id: coverItem
-        property real radius: 8
-        Image {
-            id: coverImg
-            anchors.fill: parent
-            source: root.track?.cover ?? ""
-            sourceSize: Qt.size(120, 120)
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            visible: false
+    // Heart for the playing track: filled in the accent color when liked.
+    component LikeButton: IconButton {
+        readonly property bool liked: {
+            const id = root.track?.id;
+            if (!id)
+                return false;
+            const changes = JSON.parse(Backend.starChanges);
+            return id in changes ? changes[id] : !!root.track.starred;
         }
-        Rectangle {
-            id: coverMask
-            anchors.fill: parent
-            radius: coverItem.radius
-            visible: false
-            layer.enabled: true
-        }
-        MultiEffect {
-            anchors.fill: parent
-            source: coverImg
-            maskEnabled: true
-            maskSource: coverMask
-        }
+        width: 32
+        height: 32
+        visible: root.track !== null
+        icon: liked ? Icons.heart : Icons.heartOutline
+        iconSize: 18
+        color: liked ? root.accent : Theme.textDim
+        hoverColor: liked ? Qt.lighter(root.accent, 1.15) : Theme.text
+        onClicked: Backend.toggleStar(root.track.id)
     }
 
     // A thin track that grows on hover; the filled part takes the cover's accent.

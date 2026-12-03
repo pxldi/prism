@@ -463,15 +463,31 @@ Window {
                 "dur", Backend.duration.toFixed(1), "now", JSON.parse(Backend.nowJson)?.title);
             switch (step++) {
             case 0: Backend.playAlbum(1); break;
-            case 2: s(); Backend.seek(0.5); break;
+            case 2: s(); Backend.seek(0.5); seekLog.restart(); break;
             case 3: s(); Backend.togglePause(); break;
             case 4: s(); Backend.next(); break;
             case 5: s(); Backend.togglePause(); break;
-            case 6: s(); break;
+            case 6: {
+                s();
+                const id = JSON.parse(Backend.nowJson).id;
+                Backend.toggleStar(id);
+                console.log("playtest like after first toggle", JSON.parse(Backend.starChanges)[id]);
+                Backend.toggleStar(id);
+                console.log("playtest like after second toggle", JSON.parse(Backend.starChanges)[id]);
+                break;
+            }
             case 7: Qt.quit(); break;
             default: s();
             }
         }
+    }
+
+    // During the play test: the position every frame for 1 s after the
+    // seek, to see that the bar never shows the old time again.
+    Timer { id: seekLog; interval: 1000 }
+    FrameAnimation {
+        running: seekLog.running
+        onTriggered: console.log("seeklog", Backend.position.toFixed(2))
     }
 
     // tools/shot: wait until loading is done, then save a frame and quit.

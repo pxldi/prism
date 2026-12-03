@@ -67,6 +67,9 @@ pub mod qobject {
         /// Id of the page the queue came from: an album id or "liked".
         #[qproperty(QString, queue_source)]
         #[qproperty(i32, queue_index)]
+        /// Likes changed in this session, as a JSON object id -> bool. Rows
+        /// prefer it over the `starred` flag they were loaded with.
+        #[qproperty(QString, star_changes)]
         type Backend = super::BackendRust;
 
         #[qinvokable]
@@ -104,6 +107,10 @@ pub mod qobject {
 
         #[qinvokable]
         fn set_output_volume(self: Pin<&mut Backend>, volume: f64);
+
+        /// Likes the song, or unlikes it if it is liked.
+        #[qinvokable]
+        fn toggle_star(self: Pin<&mut Backend>, id: &QString);
     }
 
     impl cxx_qt::Threading for Backend {}
@@ -139,6 +146,9 @@ pub struct BackendRust {
     now_json: QString,
     queue_source: QString,
     queue_index: i32,
+    star_changes: QString,
+    /// The likes behind `star_changes`.
+    stars: std::collections::HashMap<String, bool>,
     client: Option<Arc<Client>>,
     /// The page on screen, kept so its play button can queue it.
     shown: Option<Shown>,
@@ -149,6 +159,10 @@ pub struct BackendRust {
     /// mpv's pause flag; `playing` also needs a current track.
     paused: bool,
     mpris: Option<Mpris>,
+    /// Where the last seek went and when. Until mpv reports a position near
+    /// it, older positions from the poll are dropped, or the bar would jump
+    /// back to the old time for a moment.
+    seek_target: Option<(f64, std::time::Instant)>,
 }
 
 /// A list of songs on screen: an album or the liked songs.
@@ -197,6 +211,8 @@ impl Default for BackendRust {
             now_json: QString::from("null"),
             queue_source: QString::default(),
             queue_index: -1,
+            star_changes: QString::from("{}"),
+            stars: std::collections::HashMap::new(),
             client: None,
             shown: None,
             queue: Vec::new(),
@@ -205,6 +221,7 @@ impl Default for BackendRust {
             reports: None,
             paused: false,
             mpris: None,
+            seek_target: None,
         }
     }
 }
@@ -399,11 +416,13 @@ impl qobject::Backend {
     }
 
     fn previous(self: Pin<&mut Self>) {
-        let Some(player) = self.player.as_ref() else { return };
+        if self.player.is_none() {
+            return;
+        }
         // Like every player: back to the start first, then to the track before.
         if self.position > 3.0 {
-            player.seek(0.0);
-        } else {
+            self.seek_to(0.0);
+        } else if let Some(player) = self.player.as_ref() {
             player.previous();
         }
     }
@@ -413,10 +432,12 @@ impl qobject::Backend {
         self.seek_to(seconds);
     }
 
-    fn seek_to(&self, seconds: f64) {
-        if let Some(player) = self.player.as_ref() {
-            player.seek(seconds.clamp(0.0, self.duration.max(0.0)));
-        }
+    fn seek_to(mut self: Pin<&mut Self>, seconds: f64) {
+        let Some(player) = self.player.as_ref() else { return };
+        let seconds = seconds.clamp(0.0, self.duration.max(0.0));
+        player.seek(seconds);
+        self.as_mut().rust_mut().seek_target = Some((seconds, std::time::Instant::now()));
+        self.as_mut().set_position(seconds);
     }
 
     fn set_output_volume(mut self: Pin<&mut Self>, volume: f64) {
@@ -430,6 +451,45 @@ impl qobject::Backend {
         self.as_mut().set_volume(volume);
     }
 
+    fn is_starred(&self, id: &str) -> bool {
+        if let Some(s) = self.stars.get(id) {
+            return *s;
+        }
+        let in_list = |list: &[QueueEntry]| list.iter().find(|e| e.song.id == id).map(|e| e.song.starred.is_some());
+        in_list(&self.queue)
+            .or_else(|| self.shown.as_ref().and_then(|s| in_list(&s.entries)))
+            .unwrap_or(false)
+    }
+
+    fn toggle_star(mut self: Pin<&mut Self>, id: &QString) {
+        let Some(client) = self.client.clone() else { return };
+        let id = id.to_string();
+        let starred = !self.is_starred(&id);
+        self.as_mut().apply_star(&id, starred);
+        // Tests leave the server's likes alone.
+        if std::env::var_os("PRISM_DRY_REPORTS").is_some() {
+            eprintln!("prism: report SetStarred {{ id: {id:?}, starred: {starred} }}");
+            return;
+        }
+        // Shown at once; undone if the server refuses.
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            if let Err(e) = client.set_starred(&id, starred) {
+                qt.queue(move |mut this| {
+                    this.as_mut().apply_star(&id, !starred);
+                    this.as_mut().set_status(QString::from(&format!("Could not save the like: {e}")));
+                })
+                .ok();
+            }
+        });
+    }
+
+    fn apply_star(mut self: Pin<&mut Self>, id: &str, starred: bool) {
+        self.as_mut().rust_mut().stars.insert(id.to_string(), starred);
+        let json = serde_json::to_string(&self.stars).unwrap_or_else(|_| "{}".into());
+        self.as_mut().set_star_changes(QString::from(&json));
+    }
+
     fn on_mpris_command(mut self: Pin<&mut Self>, command: Command) {
         match command {
             Command::PlayPause => self.toggle_pause(),
@@ -441,7 +501,10 @@ impl qobject::Backend {
             }
             Command::Next => self.next(),
             Command::Previous => self.previous(),
-            Command::SeekBy(d) => self.seek_to(self.position + d),
+            Command::SeekBy(d) => {
+                let to = self.position + d;
+                self.seek_to(to);
+            }
             Command::SeekTo(s) => self.seek_to(s),
             Command::Volume(v) => self.as_mut().set_output_volume(v),
         }
@@ -459,6 +522,13 @@ impl qobject::Backend {
     fn on_player_event(mut self: Pin<&mut Self>, event: PlayerEvent) {
         let reports = match event {
             PlayerEvent::Position(p) => {
+                if let Some((target, at)) = self.seek_target {
+                    let arrived = (p - target).abs() < 1.5;
+                    if !arrived && at.elapsed() < std::time::Duration::from_secs(1) {
+                        return;
+                    }
+                    self.as_mut().rust_mut().seek_target = None;
+                }
                 self.as_mut().set_position(p);
                 if let Some(mpris) = self.mpris.as_ref() {
                     mpris.send(Update::Position(p));
@@ -483,7 +553,7 @@ impl qobject::Backend {
                     json!({
                         "id": e.song.id, "title": e.song.title, "artist": e.song.artist,
                         "album": e.album_name, "albumId": e.album_id, "cover": e.cover,
-                        "duration": e.song.duration,
+                        "duration": e.song.duration, "starred": e.song.starred.is_some(),
                     })
                 });
                 let has_track = now.is_some();

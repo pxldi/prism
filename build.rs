@@ -15,6 +15,7 @@ fn main() {
         "qml/Backdrop.qml",
         "qml/MeshGradient.qml",
         "qml/IconButton.qml",
+        "qml/RoundImage.qml",
         "qml/TopBar.qml",
         "qml/WindowButtons.qml",
         "qml/ResizeEdges.qml",
@@ -22,7 +23,7 @@ fn main() {
         "qml/SmoothScroll.qml",
     ];
 
-    let shaders = compile_shaders(&["lens.frag", "edge.frag", "dither.frag", "mesh.frag", "glass.frag"]);
+    let shaders = compile_shaders(&["lens.frag", "edge.frag", "dither.frag", "mesh.frag", "glass.frag", "round.frag"]);
 
     // KWindowSystem ships no pkg-config file, only CMake config, so its
     // include path and library are named here directly.

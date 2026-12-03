@@ -166,6 +166,11 @@ impl Client {
         serde_json::from_value(songs).map_err(|e| format!("getStarred2: {e}"))
     }
 
+    /// Likes or unlikes a song.
+    pub fn set_starred(&self, id: &str, starred: bool) -> Result<(), String> {
+        self.call(if starred { "star" } else { "unstar" }, &[("id", id)]).map(|_| ())
+    }
+
     /// URL mpv streams a song from. It carries the auth parameters, so it
     /// goes to mpv only, never to QML or a log. `format=raw` asks for the
     /// original file instead of a transcode.

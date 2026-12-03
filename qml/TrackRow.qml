@@ -1,5 +1,5 @@
 import QtQuick
-import QtQuick.Effects
+import dev.pxldi.prism
 
 Item {
     id: root
@@ -91,33 +91,10 @@ Item {
         width: root.wide ? 40 : 0
         height: 40
         visible: root.wide
-        Rectangle {
+        RoundImage {
             anchors.fill: parent
             radius: 6
-            color: Qt.rgba(1, 1, 1, 0.08)
-        }
-        Image {
-            id: thumbImage
-            anchors.fill: parent
             source: root.wide ? (root.track.cover ?? "") : ""
-            sourceSize: Qt.size(80, 80)
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            visible: false
-        }
-        Rectangle {
-            id: thumbMask
-            anchors.fill: parent
-            radius: 6
-            visible: false
-            layer.enabled: true
-        }
-        MultiEffect {
-            anchors.fill: parent
-            visible: root.wide
-            source: thumbImage
-            maskEnabled: true
-            maskSource: thumbMask
         }
     }
 
@@ -205,11 +182,17 @@ Item {
         anchors.rightMargin: 16
         anchors.verticalCenter: parent.verticalCenter
         width: 32; height: 32
-        icon: root.track.starred ? Icons.heart : Icons.heartOutline
+        readonly property bool liked: {
+            const changes = JSON.parse(Backend.starChanges);
+            return root.track.id in changes ? changes[root.track.id] : !!root.track.starred;
+        }
+        icon: liked ? Icons.heart : Icons.heartOutline
         iconSize: 17
-        color: root.track.starred ? root.accent : Theme.textDim
+        color: liked ? root.accent : Theme.textDim
+        hoverColor: liked ? Qt.lighter(root.accent, 1.15) : Theme.text
         hoverBackground: "transparent"
-        opacity: root.track.starred || root.hovered ? 1 : 0
+        opacity: liked || root.hovered ? 1 : 0
+        onClicked: Backend.toggleStar(root.track.id)
         Behavior on opacity { NumberAnimation { duration: Theme.fast } }
     }
 
