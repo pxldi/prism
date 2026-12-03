@@ -444,6 +444,7 @@ Window {
 
         TopBar {
             id: topBar
+            sharpSource: sceneCapture
             anchors.fill: parent
             enabled: window.view === "page"
             opacity: enabled ? 1 : 0

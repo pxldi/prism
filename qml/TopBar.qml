@@ -21,6 +21,8 @@ Item {
     required property Item albumPage
     property Item tintSource: null
     property Item blurSource: null
+    // The window's sharp scene capture, for the liquid glass.
+    property Item sharpSource: null
     property string edge: "plain"
     property color accent: "#788cff"
     property var coverColors: []
@@ -97,6 +99,10 @@ Item {
     GlassPanel {
         id: capsule
         backdrop: root.backdrop
+        // Liquid glass like the player: it is opaque inside its shape, so a
+        // translucent window does not show the page through the bar.
+        liquid: true
+        sharpSource: root.sharpSource
         tintSource: root.tintSource
         blurSource: root.blurSource
         edge: root.edge
