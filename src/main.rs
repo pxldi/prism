@@ -17,6 +17,10 @@ fn main() {
         Some("login") => exit_with(cli::login()),
         Some("check") => exit_with(cli::check()),
         Some("api") => exit_with(cli::api(&std::env::args().skip(2).collect::<Vec<_>>())),
+        Some("cover") => exit_with(cli::cover(
+            std::env::args().nth(2).as_deref(),
+            std::env::args().nth(3).as_deref(),
+        )),
         Some("lyrics") => exit_with(cli::lyrics(std::env::args().nth(2).as_deref())),
         _ => run_gui(),
     }

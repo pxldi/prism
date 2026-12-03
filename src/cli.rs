@@ -124,3 +124,20 @@ pub fn lyrics(id: Option<&str>) -> Result<(), String> {
     }
     Ok(())
 }
+
+/// `prism cover <cover id> [size]`: fetches a cover from the server, without
+/// the cache, and prints how long it took and how big it is.
+pub fn cover(id: Option<&str>, size: Option<&str>) -> Result<(), String> {
+    let id = id.ok_or("usage: prism cover <cover id> [size]")?;
+    let size: u32 = size.unwrap_or("300").parse().map_err(|_| "size must be a number")?;
+    let creds = credentials::load()?.ok_or("no login stored, run `prism login`")?;
+    let client = Client::new(creds);
+    let t = std::time::Instant::now();
+    let bytes = client.cover_art(id, size)?;
+    println!(
+        "{} ms, {} KB, {size} px: {id}",
+        t.elapsed().as_millis(),
+        bytes.len() / 1024
+    );
+    Ok(())
+}
