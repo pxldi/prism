@@ -75,6 +75,10 @@ pub mod qobject {
         /// Goes up whenever a cover arrives, so bindings that asked
         /// `cover_url` for a missing cover ask again.
         #[qproperty(i32, covers_version)]
+        /// The big cover of the page on screen. Starts as the small cached
+        /// cover and switches to the 1000 px one once that is there, so a
+        /// page never waits for its cover.
+        #[qproperty(QString, page_cover)]
         type Backend = super::BackendRust;
 
         #[qinvokable]
@@ -164,6 +168,7 @@ pub struct BackendRust {
     queue_index: i32,
     star_changes: QString,
     covers_version: i32,
+    page_cover: QString,
     /// Covers being fetched, so a row asking twice does not fetch twice.
     covers_pending: std::collections::HashSet<String>,
     /// The likes behind `star_changes`.
@@ -187,6 +192,8 @@ pub struct BackendRust {
 /// A list of songs on screen: an album or the liked songs.
 struct Shown {
     id: String,
+    /// The page's own cover (album or playlist art).
+    cover_id: Option<String>,
     entries: Vec<QueueEntry>,
 }
 
@@ -234,6 +241,7 @@ impl Default for BackendRust {
             queue_index: -1,
             star_changes: QString::from("{}"),
             covers_version: 0,
+            page_cover: QString::default(),
             covers_pending: std::collections::HashSet::new(),
             stars: std::collections::HashMap::new(),
             client: None,
@@ -340,6 +348,7 @@ impl qobject::Backend {
                 match result {
                     Ok((json, pal, shown)) => {
                         this.as_mut().rust_mut().shown = Some(shown);
+                        this.as_mut().show_page_cover();
                         this.as_mut().set_accent(rgb(pal.accent));
                         this.as_mut().set_tint(rgb(pal.tint));
                         this.as_mut().set_colors_json(QString::from(&colors_json(&pal)));
@@ -375,6 +384,7 @@ impl qobject::Backend {
                 match result {
                     Ok((json, pal, shown)) => {
                         this.as_mut().rust_mut().shown = Some(shown);
+                        this.as_mut().show_page_cover();
                         this.as_mut().set_accent(rgb(pal.accent));
                         this.as_mut().set_tint(rgb(pal.tint));
                         this.as_mut().set_colors_json(QString::from(&colors_json(&pal)));
@@ -526,6 +536,54 @@ impl qobject::Backend {
         QString::default()
     }
 
+    /// Shows the page's cover: the 1000 px one if cached, else the small one
+    /// at once and the big one when it has been fetched.
+    fn show_page_cover(mut self: Pin<&mut Self>) {
+        let Some(shown) = self.shown.as_ref() else { return };
+        let page = shown.id.clone();
+        let Some(cover_id) = shown.cover_id.clone() else {
+            self.as_mut().set_page_cover(QString::default());
+            return;
+        };
+        let big = covers::path(&cover_id, 1000);
+        if big.exists() {
+            self.as_mut().set_page_cover(QString::from(&covers::file_url(&big)));
+            return;
+        }
+        let small = covers::path(&cover_id, 128);
+        let placeholder = if small.exists() { covers::file_url(&small) } else { String::new() };
+        self.as_mut().set_page_cover(QString::from(&placeholder));
+        let Some(client) = self.client.clone() else { return };
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            if let Ok(path) = covers::get(&client, &cover_id, 1000) {
+                qt.queue(move |mut this| {
+                    // Only if that page is still the one on screen.
+                    if this.shown.as_ref().is_some_and(|s| s.id == page) {
+                        this.as_mut().set_page_cover(QString::from(&covers::file_url(&path)));
+                    }
+                })
+                .ok();
+            }
+        });
+    }
+
+    /// The playing song as JSON for the player bar.
+    fn now_json_for(&self, index: i64) -> String {
+        usize::try_from(index)
+            .ok()
+            .and_then(|i| self.queue.get(i))
+            .map(|e| {
+                json!({
+                    "id": e.song.id, "title": e.song.title, "artist": e.song.artist,
+                    "album": e.album_name, "albumId": e.album_id, "cover": e.cover,
+                    "duration": e.song.duration, "starred": e.song.starred.is_some(),
+                })
+                .to_string()
+            })
+            .unwrap_or_else(|| "null".into())
+    }
+
     /// The player bar shows the playing song's 128 px cover; songs from
     /// liked songs or a playlist may not have it cached yet.
     fn fetch_playing_cover(self: Pin<&mut Self>) {
@@ -540,9 +598,12 @@ impl qobject::Backend {
         let qt = self.qt_thread();
         std::thread::spawn(move || {
             if covers::get(&client, &cover_id, 128).is_ok() {
+                // Re-publish the playing song, so only the player bar's image
+                // reloads, and only if that song is still playing.
                 qt.queue(move |mut this| {
-                    let v = this.covers_version + 1;
-                    this.as_mut().set_covers_version(v);
+                    let index = this.queue_index as i64;
+                    let now = this.now_json_for(index);
+                    this.as_mut().set_now_json(QString::from(&now));
                 })
                 .ok();
             }
@@ -647,14 +708,8 @@ impl qobject::Backend {
             }
             PlayerEvent::Index(i) => {
                 let reports = self.as_mut().rust_mut().session.on_index(i, Session::now());
-                let now = usize::try_from(i).ok().and_then(|i| self.queue.get(i)).map(|e| {
-                    json!({
-                        "id": e.song.id, "title": e.song.title, "artist": e.song.artist,
-                        "album": e.album_name, "albumId": e.album_id, "cover": e.cover,
-                        "duration": e.song.duration, "starred": e.song.starred.is_some(),
-                    })
-                });
-                let has_track = now.is_some();
+                let now = self.now_json_for(i);
+                let has_track = now != "null";
                 self.as_mut().fetch_playing_cover();
                 if let Some(mpris) = self.mpris.as_ref() {
                     let entry = usize::try_from(i).ok().and_then(|i| self.queue.get(i).map(|e| (i, e)));
@@ -671,9 +726,7 @@ impl qobject::Backend {
                     });
                 }
                 self.as_mut().set_queue_index(i as i32);
-                self.as_mut().set_now_json(QString::from(
-                    &now.map(|n| n.to_string()).unwrap_or_else(|| "null".into()),
-                ));
+                self.as_mut().set_now_json(QString::from(&now));
                 self.as_mut().set_position(0.0);
                 let playing = has_track && !self.paused;
                 self.as_mut().set_playing(playing);
@@ -828,13 +881,11 @@ fn load_library() -> Result<Library, String> {
 
 fn load_album(client: &Client, id: &str) -> Result<(String, palette::Palette, Shown), String> {
     let album = client.album(id)?;
-    let (cover, pal) = match album.cover_art.as_deref().map(|c| covers::get(client, c, 1000)) {
-        Some(Ok(path)) => {
-            let pal = std::fs::read(&path).map(|b| palette::from_image(&b)).unwrap_or_default();
-            (Some(covers::file_url(&path)), pal)
-        }
-        _ => (None, palette::Palette::default()),
-    };
+    // Colors from the small cover: decoding the 1000 px one for 48x48
+    // samples took most of a second. The big one loads separately
+    // (show_page_cover), so the page does not wait for it.
+    let pal = album.cover_art.as_deref().map(|c| cover_palette(client, c)).unwrap_or_default();
+    let cover = album.cover_art.as_deref().map(|c| covers::file_url(&covers::path(c, 128)));
     let multi_disc = album.song.iter().filter_map(|s| s.disc_number).max().unwrap_or(1) > 1;
     let tracks: Vec<_> = album
         .song
@@ -863,7 +914,7 @@ fn load_album(client: &Client, id: &str) -> Result<(String, palette::Palette, Sh
             cover: cover.clone(),
         })
         .collect();
-    Ok((json.to_string(), pal, Shown { id: album.id.clone(), entries }))
+    Ok((json.to_string(), pal, Shown { id: album.id.clone(), cover_id: album.cover_art.clone(), entries }))
 }
 
 /// The id the liked-songs page goes by, in `queue_source` and the page JSON.
@@ -879,15 +930,20 @@ fn load_liked(client: &Client) -> Result<(String, palette::Palette, Shown), Stri
 }
 
 fn load_playlist(client: &Client, id: &str) -> Result<(String, palette::Palette, Shown), String> {
+    let t0 = std::time::Instant::now();
     let playlist = client.playlist(id)?;
-    let (cover, pal) = match playlist.cover_art.as_deref().map(|c| covers::get(client, c, 1000)) {
-        Some(Ok(path)) => {
-            let pal = std::fs::read(&path).map(|b| palette::from_image(&b)).unwrap_or_default();
-            (Some(covers::file_url(&path)), pal)
-        }
-        _ => (None, palette::Palette::default()),
-    };
-    mixed_page(&playlist.id, "playlist", &playlist.name, &playlist.owner, playlist.entry, false, cover, pal)
+    let t1 = t0.elapsed();
+    // Colors from the small cover; the big one loads separately.
+    let pal = playlist.cover_art.as_deref().map(|c| cover_palette(client, c)).unwrap_or_default();
+    let t2 = t0.elapsed();
+    let page = mixed_page(&playlist.id, "playlist", &playlist.name, &playlist.owner, playlist.entry, false, playlist.cover_art.clone(), pal);
+    if std::env::var_os("PRISM_TIMING").is_some() {
+        eprintln!(
+            "prism: playlist {} ms getPlaylist, {} ms palette, {} ms total",
+            t1.as_millis(), (t2 - t1).as_millis(), t0.elapsed().as_millis()
+        );
+    }
+    page
 }
 
 fn cover_palette(client: &Client, cover_id: &str) -> palette::Palette {
@@ -909,7 +965,7 @@ fn mixed_page(
     owner: &str,
     songs: Vec<Song>,
     show_added: bool,
-    cover: Option<String>,
+    cover_id: Option<String>,
     pal: palette::Palette,
 ) -> Result<(String, palette::Palette, Shown), String> {
     let big_cover = |s: &Song| s.cover_art.as_deref().map(|c| covers::file_url(&covers::path(c, 128)));
@@ -927,7 +983,7 @@ fn mixed_page(
         .collect();
     let duration: i32 = songs.iter().map(|s| s.duration).sum();
     let json = json!({
-        "kind": kind, "id": id, "name": name, "owner": owner, "cover": cover,
+        "kind": kind, "id": id, "name": name, "owner": owner,
         "duration": duration, "tracks": tracks,
     });
     let entries = songs
@@ -939,5 +995,5 @@ fn mixed_page(
             cover: big_cover(song),
         })
         .collect();
-    Ok((json.to_string(), pal, Shown { id: id.to_string(), entries }))
+    Ok((json.to_string(), pal, Shown { id: id.to_string(), cover_id, entries }))
 }

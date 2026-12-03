@@ -129,35 +129,20 @@ Window {
             SmoothScroll { id: pageScroll; flickable: page }
         }
 
-        // A new page enters once its cover is decoded, so the slide does not
-        // compete with the loading work for frames. Liked songs have no big
-        // cover and enter at once.
+        // A new page appears at once, with a short fade: switching pages
+        // has to feel snappy. Covers fade in by themselves when they arrive.
         Connections {
             target: Backend
             function onAlbumJsonChanged() {
                 page.opacity = 0;
                 page.scrollTo(0);
-                Qt.callLater(() => page.coverReady ? enter.restart() : enterDelay.restart());
+                enter.restart();
             }
-        }
-        Connections {
-            target: page
-            function onCoverReadyChanged() {
-                if (page.coverReady && enterDelay.running) {
-                    enterDelay.stop();
-                    enter.restart();
-                }
-            }
-        }
-        Timer {
-            id: enterDelay
-            interval: 600
-            onTriggered: enter.restart()
         }
         ParallelAnimation {
             id: enter
-            NumberAnimation { target: page; property: "opacity"; from: 0; to: 1; duration: Theme.slow; easing.type: Easing.OutCubic }
-            NumberAnimation { target: slide; property: "y"; from: 24; to: 0; duration: Theme.slow; easing.type: Easing.OutCubic }
+            NumberAnimation { target: page; property: "opacity"; from: 0; to: 1; duration: 120; easing.type: Easing.OutQuad }
+            NumberAnimation { target: slide; property: "y"; from: 6; to: 0; duration: 120; easing.type: Easing.OutQuad }
         }
 
         // Move the window by dragging the empty strip above the page;

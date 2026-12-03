@@ -90,7 +90,8 @@ ListView {
                 anchors.fill: parent
                 visible: !root.liked
                 radius: 12
-                source: root.liked ? "" : (root.album?.cover ?? "")
+                // Small cached cover first, the 1000 px one once it is there.
+                source: root.liked ? "" : Backend.pageCover
             }
 
             // Liked songs: a tile in the page's colors with a heart.
