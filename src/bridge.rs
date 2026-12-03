@@ -572,7 +572,7 @@ impl qobject::Backend {
         std::thread::spawn(move || {
             let result = load_library();
             qt.queue(move |mut this| match result {
-                Ok((client, library, first)) => {
+                Ok((client, library, first, _)) => {
                     let reports = spawn_reporter(client.clone());
                     this.as_mut().rust_mut().reports = Some(reports);
                     this.as_mut().set_username(QString::from(client.username()));
@@ -1030,7 +1030,7 @@ impl qobject::Backend {
         let source = if size > 128 { 300 } else { 128 };
         let path = covers::thumb_path(&id, source, size, radius);
         if path.exists() {
-            return QString::from(&covers::file_url(&path));
+            return QString::from(&covers::versioned_url(&path));
         }
         let key = format!("{id}|{size}|{radius}");
         let Some(client) = self.client.clone() else {
@@ -1689,11 +1689,19 @@ impl qobject::Backend {
     fn reload_library(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
         std::thread::spawn(move || {
-            if let Ok((_, library, _)) = load_library() {
+            if let Ok((_, library, _, dropped)) = load_library() {
                 // The setter skips an unchanged library, so the sidebar
                 // keeps its scroll position.
-                qt.queue(move |mut this| this.as_mut().set_library_json(QString::from(&library)))
-                    .ok();
+                qt.queue(move |mut this| {
+                    this.as_mut().set_library_json(QString::from(&library));
+                    // Redrawn playlist covers: every cover binding asks again
+                    // and fetches the dropped ones.
+                    if dropped {
+                        let v = this.covers_version + 1;
+                        this.as_mut().set_covers_version(v);
+                    }
+                })
+                .ok();
             }
         });
     }
@@ -1869,7 +1877,9 @@ fn spawn_reporter(client: Arc<Client>) -> Sender<Report> {
     tx
 }
 
-type Library = (Arc<Client>, String, Option<String>);
+/// The client, the library as JSON, the album to start on, and whether
+/// covers of changed playlists were dropped from the cache.
+type Library = (Arc<Client>, String, Option<String>, bool);
 
 /// One entry of the sidebar library.
 struct LibraryItem {
@@ -1905,7 +1915,11 @@ fn load_library() -> Result<Library, String> {
     let starred = client.starred()?;
 
     let mut items: Vec<LibraryItem> = Vec::new();
+    let mut dropped = false;
     for p in playlists {
+        if let (Some(cover), Some(changed)) = (&p.cover_art, &p.changed) {
+            dropped |= covers::forget_if_changed(cover, changed);
+        }
         items.push(LibraryItem {
             kind: "playlist",
             date: p.changed.clone().or(p.created.clone()).unwrap_or_default(),
@@ -1961,7 +1975,7 @@ fn load_library() -> Result<Library, String> {
         .unwrap_or(0);
     let newest = client.album_list("newest", (pick + 1).max(1) as u32)?;
     let first = newest.get(pick).or(newest.first()).map(|a| a.id.clone());
-    Ok((client, serde_json::to_string(&list).unwrap_or_default(), first))
+    Ok((client, serde_json::to_string(&list).unwrap_or_default(), first, dropped))
 }
 
 fn load_album(client: &Client, id: &str) -> Result<(String, palette::Palette, Shown), String> {
