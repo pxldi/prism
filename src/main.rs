@@ -22,6 +22,7 @@ fn main() {
             std::env::args().nth(3).as_deref(),
         )),
         Some("lyrics") => exit_with(cli::lyrics(std::env::args().nth(2).as_deref())),
+        Some("--version" | "-V") => println!("prism {}", env!("CARGO_PKG_VERSION")),
         _ => run_gui(),
     }
 }

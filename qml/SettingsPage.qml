@@ -223,6 +223,23 @@ Item {
                 }
             }
 
+            Heading { text: qsTr("About") }
+            Label { text: qsTr("prism %1").arg(Backend.version) }
+            Note {
+                text: qsTr("A music player for Subsonic servers. Free software under the GNU GPL, version 3 or later.")
+            }
+            Text {
+                x: 32
+                topPadding: 6
+                text: "github.com/pxldi/prism"
+                color: link.hovered ? Theme.text : Theme.textDim
+                font.family: Theme.font
+                font.pixelSize: 13
+                font.underline: link.hovered
+                HoverHandler { id: link; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: Qt.openUrlExternally("https://github.com/pxldi/prism") }
+            }
+
             Item { width: 1; height: root.bottomInset + 32 }
         }
     }

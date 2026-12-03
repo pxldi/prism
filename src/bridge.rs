@@ -146,6 +146,8 @@ pub mod qobject {
         /// cover and switches to the 1000 px one once that is there, so a
         /// page never waits for its cover.
         #[qproperty(QString, page_cover)]
+        /// The version from Cargo.toml, for the About section.
+        #[qproperty(QString, version)]
         type Backend = super::BackendRust;
 
         #[qinvokable]
@@ -432,6 +434,7 @@ pub struct BackendRust {
     lyrics_json: QString,
     covers_version: i32,
     page_cover: QString,
+    version: QString,
     /// Covers being fetched, so a row asking twice does not fetch twice.
     covers_pending: std::collections::HashSet<String>,
     /// The likes behind `star_changes`.
@@ -546,6 +549,8 @@ impl Default for BackendRust {
             home_json: QString::from("null"),
             start_view: QString::from(if std::env::var("PRISM_START").is_ok_and(|s| s == "home") {
                 "home"
+            } else if std::env::var("PRISM_START").is_ok_and(|s| s == "settings") {
+                "settings"
             } else if std::env::var_os("PRISM_ALBUM").is_some()
                 || std::env::var_os("PRISM_START").is_some_and(|s| !s.is_empty())
             {
@@ -567,6 +572,7 @@ impl Default for BackendRust {
             lyrics_json: QString::from("null"),
             covers_version: 0,
             page_cover: QString::default(),
+            version: QString::from(env!("CARGO_PKG_VERSION")),
             covers_pending: std::collections::HashSet::new(),
             stars: std::collections::HashMap::new(),
             client: None,
@@ -663,7 +669,8 @@ impl qobject::Backend {
                             .find(|i| i["kind"] == "artist")
                             .and_then(|i| i["id"].as_str().map(str::to_string))
                     });
-                    let home = this.start_view.to_string() == "home";
+                    // Home and Settings need no page loaded behind them.
+                    let home = matches!(this.start_view.to_string().as_str(), "home" | "settings");
                     // Home loads in any case: it is also there when the
                     // window starts on another page.
                     this.as_mut().open_home();
