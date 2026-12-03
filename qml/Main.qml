@@ -191,6 +191,8 @@ Window {
                     Backend.openAlbum(id);
                 else if (kind === "playlist")
                     Backend.openPlaylist(id);
+                else if (kind === "artist")
+                    Backend.openArtist(id);
             }
             onNavigate: target => {
                 if (target === "liked")

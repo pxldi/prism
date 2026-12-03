@@ -11,7 +11,7 @@
 #   LOOK=floating    layout: classic or floating
 #   EDGE=aurora      glass edge: plain, grain, prism, aurora or lens
 #   ALBUM=0          open the n-th newest album
-#   START=liked      open the liked songs instead (or START=playlist)
+#   START=liked      open the liked songs instead (or START=playlist, START=artist)
 #   FROM=<px>        scroll here first, settle, then jump to SCROLL
 #   SETTLE=400       ms between scrolling and the shot (catch an animation midway)
 #   DELAY=1500       ms to wait after loading finished (lets animations settle)

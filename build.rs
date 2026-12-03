@@ -18,6 +18,7 @@ fn main() {
         "qml/RoundImage.qml",
         "qml/SvgIcon.qml",
         "qml/QueuePanel.qml",
+        "qml/LinkText.qml",
         "qml/TopBar.qml",
         "qml/WindowButtons.qml",
         "qml/ResizeEdges.qml",

@@ -53,6 +53,29 @@ pub struct StarredArtist {
     pub starred: Option<String>,
 }
 
+/// An album in an artist's discography.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtistAlbum {
+    pub id: String,
+    pub name: String,
+    pub year: Option<i32>,
+    pub cover_art: Option<String>,
+    #[serde(default)]
+    pub release_types: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Artist {
+    pub id: String,
+    pub name: String,
+    pub cover_art: Option<String>,
+    pub starred: Option<String>,
+    #[serde(default)]
+    pub album: Vec<ArtistAlbum>,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Playlist {
@@ -85,6 +108,7 @@ pub struct Song {
     #[serde(default)]
     pub album: String,
     pub album_id: Option<String>,
+    pub artist_id: Option<String>,
     pub cover_art: Option<String>,
     pub track: Option<i32>,
     pub disc_number: Option<i32>,
@@ -102,6 +126,8 @@ pub struct Album {
     pub name: String,
     #[serde(default)]
     pub artist: String,
+    pub artist_id: Option<String>,
+    pub starred: Option<String>,
     pub cover_art: Option<String>,
     pub year: Option<i32>,
     pub genre: Option<String>,
@@ -222,6 +248,40 @@ impl Client {
         Ok(self.starred()?.songs)
     }
 
+    pub fn artist(&self, id: &str) -> Result<Artist, String> {
+        let v = self.call("getArtist", &[("id", id)])?;
+        let a = v.get("artist").cloned().ok_or("getArtist: no artist")?;
+        serde_json::from_value(a).map_err(|e| format!("getArtist: {e}"))
+    }
+
+    /// The artist's most played songs (Last.fm on most servers).
+    pub fn top_songs(&self, artist: &str, count: u32) -> Result<Vec<Song>, String> {
+        let count = count.to_string();
+        let v = self.call("getTopSongs", &[("artist", artist), ("count", &count)])?;
+        let list = v.pointer("/topSongs/song").cloned().unwrap_or(Value::Array(vec![]));
+        serde_json::from_value(list).map_err(|e| format!("getTopSongs: {e}"))
+    }
+
+    /// Biography as plain text, if the server has one.
+    pub fn artist_bio(&self, id: &str) -> Option<String> {
+        let v = self.call("getArtistInfo2", &[("id", id)]).ok()?;
+        let html = v.pointer("/artistInfo2/biography")?.as_str()?.to_string();
+        // Last.fm biographies end in an HTML link; keep the text only.
+        let mut text = String::new();
+        let mut in_tag = false;
+        for c in html.chars() {
+            match c {
+                '<' => in_tag = true,
+                '>' => in_tag = false,
+                _ if !in_tag => text.push(c),
+                _ => {}
+            }
+        }
+        let text = text.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'");
+        let text = text.trim().trim_end_matches("Read more on Last.fm").trim().to_string();
+        (!text.is_empty()).then_some(text)
+    }
+
     pub fn playlists(&self) -> Result<Vec<Playlist>, String> {
         let v = self.call("getPlaylists", &[])?;
         let list = v.pointer("/playlists/playlist").cloned().unwrap_or(Value::Array(vec![]));
@@ -236,7 +296,18 @@ impl Client {
 
     /// Likes or unlikes a song.
     pub fn set_starred(&self, id: &str, starred: bool) -> Result<(), String> {
-        self.call(if starred { "star" } else { "unstar" }, &[("id", id)]).map(|_| ())
+        self.set_starred_kind("song", id, starred)
+    }
+
+    /// Likes or unlikes a song, an album or an artist; each has its own
+    /// parameter in the star call.
+    pub fn set_starred_kind(&self, kind: &str, id: &str, starred: bool) -> Result<(), String> {
+        let key = match kind {
+            "album" => "albumId",
+            "artist" => "artistId",
+            _ => "id",
+        };
+        self.call(if starred { "star" } else { "unstar" }, &[(key, id)]).map(|_| ())
     }
 
     /// URL mpv streams a song from. It carries the auth parameters, so it

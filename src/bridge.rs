@@ -111,6 +111,9 @@ pub mod qobject {
         fn open_playlist(self: Pin<&mut Backend>, id: &QString);
 
         #[qinvokable]
+        fn open_artist(self: Pin<&mut Backend>, id: &QString);
+
+        #[qinvokable]
         fn toggle_pause(self: Pin<&mut Backend>);
 
         #[qinvokable]
@@ -142,6 +145,11 @@ pub mod qobject {
         /// which `covers_version` changes.
         #[qinvokable]
         fn cover_url(self: Pin<&mut Backend>, id: &QString, size: i32, radius: f64) -> QString;
+
+        /// Likes or unlikes the album or artist on screen; the library
+        /// follows.
+        #[qinvokable]
+        fn toggle_page_star(self: Pin<&mut Backend>);
 
         /// Likes the song, or unlikes it if it is liked.
         #[qinvokable]
@@ -215,6 +223,12 @@ pub struct BackendRust {
     /// it, older positions from the poll are dropped, or the bar would jump
     /// back to the old time for a moment.
     seek_target: Option<(f64, std::time::Instant)>,
+}
+
+enum Page {
+    Liked,
+    Playlist(String),
+    Artist(String),
 }
 
 /// A list of songs on screen: an album or the liked songs.
@@ -353,10 +367,20 @@ impl qobject::Backend {
                                 .find(|i| i["kind"] == "playlist")
                                 .and_then(|i| i["id"].as_str().map(str::to_string))
                         });
+                    let first_artist = serde_json::from_str::<serde_json::Value>(&library)
+                        .ok()
+                        .and_then(|v| {
+                            v.as_array()?
+                                .iter()
+                                .find(|i| i["kind"] == "artist")
+                                .and_then(|i| i["id"].as_str().map(str::to_string))
+                        });
                     if start == "liked" {
                         this.open_liked();
                     } else if let (true, Some(id)) = (start == "playlist", first_playlist) {
                         this.open_playlist(&QString::from(&id));
+                    } else if let (true, Some(id)) = (start == "artist", first_artist) {
+                        this.open_artist(&QString::from(&id));
                     } else if let Some(id) = first {
                         this.open_album(&QString::from(&id));
                     } else {
@@ -398,22 +422,27 @@ impl qobject::Backend {
     }
 
     fn open_liked(self: Pin<&mut Self>) {
-        self.open_page(None);
+        self.open_page(Page::Liked);
     }
 
     fn open_playlist(self: Pin<&mut Self>, id: &QString) {
-        self.open_page(Some(id.to_string()));
+        self.open_page(Page::Playlist(id.to_string()));
     }
 
-    /// Loads liked songs (`None`) or a playlist on a worker thread.
-    fn open_page(mut self: Pin<&mut Self>, playlist: Option<String>) {
+    fn open_artist(self: Pin<&mut Self>, id: &QString) {
+        self.open_page(Page::Artist(id.to_string()));
+    }
+
+    /// Loads a page of songs on a worker thread.
+    fn open_page(mut self: Pin<&mut Self>, page: Page) {
         let Some(client) = self.client.clone() else { return };
         self.as_mut().set_busy(true);
         let qt = self.qt_thread();
         std::thread::spawn(move || {
-            let result = match &playlist {
-                Some(id) => load_playlist(&client, id),
-                None => load_liked(&client),
+            let result = match &page {
+                Page::Playlist(id) => load_playlist(&client, id),
+                Page::Artist(id) => load_artist(&client, id),
+                Page::Liked => load_liked(&client),
             };
             qt.queue(move |mut this| {
                 match result {
@@ -649,7 +678,9 @@ impl qobject::Backend {
             return QString::default();
         }
         let (size, radius) = (size.max(16) as u32, radius as f32);
-        let path = covers::thumb_path(&id, 128, size, radius);
+        // Cards need more than the 128 px source the list rows use.
+        let source = if size > 128 { 300 } else { 128 };
+        let path = covers::thumb_path(&id, source, size, radius);
         if path.exists() {
             return QString::from(&covers::file_url(&path));
         }
@@ -658,7 +689,7 @@ impl qobject::Backend {
         if self.as_mut().rust_mut().covers_pending.insert(key.clone()) {
             let qt = self.qt_thread();
             std::thread::spawn(move || {
-                let ok = covers::ensure_thumb(&client, &id, 128, size, radius).is_ok();
+                let ok = covers::ensure_thumb(&client, &id, source, size, radius).is_ok();
                 qt.queue(move |mut this| {
                     this.as_mut().rust_mut().covers_pending.remove(&key);
                     if ok {
@@ -712,6 +743,7 @@ impl qobject::Backend {
             .map(|e| {
                 json!({
                     "id": e.song.id, "title": e.song.title, "artist": e.song.artist,
+                    "artistId": e.song.artist_id,
                     "album": e.album_name, "albumId": e.album_id, "cover": e.cover,
                     "duration": e.song.duration, "starred": e.song.starred.is_some(),
                 })
@@ -775,6 +807,46 @@ impl qobject::Backend {
                     this.as_mut().set_status(QString::from(&format!("Could not save the like: {e}")));
                 })
                 .ok();
+            }
+        });
+    }
+
+    fn toggle_page_star(mut self: Pin<&mut Self>) {
+        let Some(client) = self.client.clone() else { return };
+        let page: serde_json::Value = serde_json::from_str(&self.album_json.to_string()).unwrap_or_default();
+        let kind = page["kind"].as_str().unwrap_or_default().to_string();
+        let id = page["id"].as_str().unwrap_or_default().to_string();
+        if !matches!(kind.as_str(), "album" | "artist") || id.is_empty() {
+            return;
+        }
+        let starred = !self.stars.get(&id).copied().unwrap_or(page["starred"] == true);
+        // stars holds the page's state from now on, shown at once.
+        self.as_mut().apply_star(&id, starred);
+        if std::env::var_os("PRISM_DRY_REPORTS").is_some() {
+            eprintln!("prism: report SetStarred {{ {kind}: {id:?}, starred: {starred} }}");
+            return;
+        }
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let result = client.set_starred_kind(&kind, &id, starred);
+            qt.queue(move |mut this| match result {
+                // The library lists liked albums and artists.
+                Ok(()) => this.reload_library(),
+                Err(e) => {
+                    this.as_mut().apply_star(&id, !starred);
+                    this.as_mut().set_status(QString::from(&format!("Could not save the like: {e}")));
+                }
+            })
+            .ok();
+        });
+    }
+
+    /// Reloads the sidebar library, without changing the page on screen.
+    fn reload_library(self: Pin<&mut Self>) {
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            if let Ok((_, library, _)) = load_library() {
+                qt.queue(move |mut this| this.as_mut().set_library_json(QString::from(&library))).ok();
             }
         });
     }
@@ -1040,7 +1112,7 @@ fn load_album(client: &Client, id: &str) -> Result<(String, palette::Palette, Sh
         .iter()
         .map(|s| {
             json!({
-                "id": s.id, "title": s.title, "artist": s.artist,
+                "id": s.id, "title": s.title, "artist": s.artist, "artistId": s.artist_id,
                 "track": s.track, "disc": s.disc_number, "duration": s.duration,
                 "format": s.suffix.as_deref().map(str::to_uppercase),
                 "bitRate": s.bit_rate, "starred": s.starred.is_some(),
@@ -1049,6 +1121,7 @@ fn load_album(client: &Client, id: &str) -> Result<(String, palette::Palette, Sh
         .collect();
     let json = json!({
         "kind": "album", "id": album.id, "name": album.name, "artist": album.artist,
+        "artistId": album.artist_id, "starred": album.starred.is_some(),
         "year": album.year, "genre": album.genre, "duration": album.duration,
         "cover": cover.clone(), "multiDisc": multi_disc, "tracks": tracks,
     });
@@ -1094,6 +1167,36 @@ fn load_playlist(client: &Client, id: &str) -> Result<(String, palette::Palette,
     page
 }
 
+fn load_artist(client: &Client, id: &str) -> Result<(String, palette::Palette, Shown), String> {
+    let artist = client.artist(id)?;
+    let top = client.top_songs(&artist.name, 10).unwrap_or_default();
+    let bio = client.artist_bio(id);
+    let pal = artist.cover_art.as_deref().map(|c| cover_palette(client, c)).unwrap_or_default();
+
+    // Newest first; albums before singles and EPs.
+    let mut albums = artist.album.clone();
+    albums.sort_by(|a, b| b.year.cmp(&a.year).then(a.name.cmp(&b.name)));
+    let release = |a: &crate::subsonic::ArtistAlbum| {
+        json!({
+            "id": a.id, "name": a.name, "year": a.year, "coverId": a.cover_art,
+            "type": album_label(&a.release_types),
+        })
+    };
+    let is_album = |a: &&crate::subsonic::ArtistAlbum| matches!(album_label(&a.release_types), "Album" | "Compilation");
+    let full: Vec<_> = albums.iter().filter(is_album).map(release).collect();
+    let short: Vec<_> = albums.iter().filter(|a| !is_album(a)).map(release).collect();
+
+    let (json, _, mut shown) = mixed_page(&artist.id, "artist", &artist.name, "", top, false, artist.cover_art.clone(), pal)?;
+    let mut page: serde_json::Value = serde_json::from_str(&json).map_err(|e| e.to_string())?;
+    page["albums"] = json!(full);
+    page["singles"] = json!(short);
+    page["releaseCount"] = json!(albums.len());
+    page["bio"] = json!(bio);
+    page["starred"] = json!(artist.starred.is_some());
+    shown.id = artist.id.clone();
+    Ok((page.to_string(), pal, shown))
+}
+
 fn cover_palette(client: &Client, cover_id: &str) -> palette::Palette {
     covers::get(client, cover_id, 128)
         .ok()
@@ -1121,7 +1224,7 @@ fn mixed_page(
         .iter()
         .map(|s| {
             json!({
-                "id": s.id, "title": s.title, "artist": s.artist,
+                "id": s.id, "title": s.title, "artist": s.artist, "artistId": s.artist_id,
                 "album": s.album, "albumId": s.album_id, "coverId": s.cover_art,
                 "duration": s.duration, "format": s.suffix.as_deref().map(str::to_uppercase),
                 "starred": s.starred.is_some(),
