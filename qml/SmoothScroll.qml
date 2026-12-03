@@ -40,11 +40,16 @@ WheelHandler {
     property real velocity: 0
     property bool gliding: false
 
+    // Positions are contentY values; a ListView with a header starts at
+    // originY, not 0.
+    function minY() {
+        return flickable.originY;
+    }
     function maxY() {
-        return Math.max(0, flickable.contentHeight - flickable.height);
+        return flickable.originY + Math.max(0, flickable.contentHeight - flickable.height);
     }
     function clampY(y) {
-        return Math.max(0, Math.min(maxY(), y));
+        return Math.max(minY(), Math.min(maxY(), y));
     }
 
     onWheel: event => {
@@ -110,7 +115,7 @@ WheelHandler {
             const accel = k * k * (root.chase - f.contentY) - 2 * k * root.speed;
             root.speed += accel * dt;
             const y = root.clampY(f.contentY + root.speed * dt);
-            if (y === 0 || y === root.maxY())
+            if (y === root.minY() || y === root.maxY())
                 root.speed = 0;
             if (Math.abs(root.goal - y) < 0.5 && Math.abs(root.speed) < 8 && !root.gliding) {
                 f.contentY = root.goal;

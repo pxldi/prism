@@ -37,7 +37,7 @@ Item {
         anchors.right: parent.right
         width: hover.hovered || drag.active ? 8 : 5
         height: Math.max(36, root.height * root.ratio)
-        y: travel * Math.min(1, Math.max(0, root.flickable.contentY / maxY))
+        y: travel * Math.min(1, Math.max(0, (root.flickable.contentY - root.flickable.originY) / maxY))
         radius: width / 2
         color: drag.active ? Qt.rgba(1, 1, 1, 0.6) : Qt.rgba(1, 1, 1, hover.hovered ? 0.45 : 0.3)
         Behavior on width { NumberAnimation { duration: Theme.fast } }
@@ -49,11 +49,11 @@ Item {
             yAxis.enabled: true
             xAxis.enabled: false
             property real startY: 0
-            onActiveChanged: if (active) startY = root.flickable.contentY
+            onActiveChanged: if (active) startY = root.flickable.contentY - root.flickable.originY
             onTranslationChanged: {
                 const f = root.flickable;
                 const perPixel = thumb.maxY / Math.max(1, thumb.travel);
-                f.contentY = Math.max(0, Math.min(thumb.maxY, startY + translation.y * perPixel));
+                f.contentY = f.originY + Math.max(0, Math.min(thumb.maxY, startY + translation.y * perPixel));
             }
         }
     }

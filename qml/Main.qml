@@ -80,7 +80,7 @@ Window {
                 anchors.fill: parent
                 cornerRadius: window.windowRadius
                 style: window.backdropStyle
-                scroll: page.contentY
+                scroll: page.scrollY
                 colors: window.coverColors
                 animate: window.active
                 cover: window.album?.cover ?? ""
@@ -88,19 +88,22 @@ Window {
                 accent: Backend.accent
             }
 
-            Flickable {
+            AlbumPage {
                 id: page
                 x: window.sidebarWidth + window.margin * 2
                 width: parent.width - x - (window.floating ? 0 : Theme.gap)
                 height: parent.height
-                contentHeight: albumPage.height
+                album: window.album
+                accent: Backend.accent
+                bottomInset: window.playerHeight + window.playerBottom + (window.floating ? 24 : 0)
                 boundsBehavior: Flickable.StopAtBounds
                 // SmoothScroll handles wheel and touchpad; dragging the page
                 // with the mouse is not a desktop gesture anyway.
                 interactive: false
                 clip: true
-
-                SmoothScroll { id: pageScroll; flickable: page }
+                opacity: 0
+                // Each new page slides in from slightly below.
+                transform: Translate { id: slide; y: 0 }
 
                 // Content fades out in the gaps above the top bar and below the
                 // player bar, where it would otherwise show unblurred.
@@ -113,48 +116,47 @@ Window {
                     maskThresholdMin: 0.5
                     maskSpreadAtMin: 1.0
                 }
+            }
+        }
 
-                AlbumPage {
-                    id: albumPage
-                    width: page.width
-                    album: window.album
-                    accent: Backend.accent
-                    bottomInset: window.playerHeight + window.playerBottom + (window.floating ? 24 : 0)
-                    opacity: 0
+        // Wheel input for the page. On its own item over the page, since a
+        // handler inside the ListView would sit on its moving content.
+        Item {
+            x: page.x
+            width: page.width
+            height: page.height
+            SmoothScroll { id: pageScroll; flickable: page }
+        }
 
-                    // Each new album slides in from slightly below, once its
-                    // cover is decoded, so the slide does not compete with
-                    // the loading work for frames.
-                    transform: Translate { id: slide; y: 0 }
-                    Connections {
-                        target: Backend
-                        function onAlbumJsonChanged() {
-                            albumPage.opacity = 0;
-                            page.contentY = 0;
-                            enterDelay.restart();
-                        }
-                    }
-                    Connections {
-                        target: albumPage
-                        function onCoverReadyChanged() {
-                            if (albumPage.coverReady && enterDelay.running) {
-                                enterDelay.stop();
-                                enter.restart();
-                            }
-                        }
-                    }
-                    Timer {
-                        id: enterDelay
-                        interval: 600
-                        onTriggered: enter.restart()
-                    }
-                    ParallelAnimation {
-                        id: enter
-                        NumberAnimation { target: albumPage; property: "opacity"; from: 0; to: 1; duration: Theme.slow; easing.type: Easing.OutCubic }
-                        NumberAnimation { target: slide; property: "y"; from: 24; to: 0; duration: Theme.slow; easing.type: Easing.OutCubic }
-                    }
+        // A new page enters once its cover is decoded, so the slide does not
+        // compete with the loading work for frames. Liked songs have no big
+        // cover and enter at once.
+        Connections {
+            target: Backend
+            function onAlbumJsonChanged() {
+                page.opacity = 0;
+                page.scrollTo(0);
+                Qt.callLater(() => page.liked ? enter.restart() : enterDelay.restart());
+            }
+        }
+        Connections {
+            target: page
+            function onCoverReadyChanged() {
+                if (page.coverReady && enterDelay.running) {
+                    enterDelay.stop();
+                    enter.restart();
                 }
             }
+        }
+        Timer {
+            id: enterDelay
+            interval: 600
+            onTriggered: enter.restart()
+        }
+        ParallelAnimation {
+            id: enter
+            NumberAnimation { target: page; property: "opacity"; from: 0; to: 1; duration: Theme.slow; easing.type: Easing.OutCubic }
+            NumberAnimation { target: slide; property: "y"; from: 24; to: 0; duration: Theme.slow; easing.type: Easing.OutCubic }
         }
 
         // Move the window by dragging the empty strip above the page;
@@ -190,8 +192,13 @@ Window {
             blurSource: sharedBlur
             albums: window.albums
             currentId: window.album?.id ?? ""
+            view: page.liked ? "liked" : "album"
             accent: Backend.accent
             onAlbumClicked: id => Backend.openAlbum(id)
+            onNavigate: target => {
+                if (target === "liked")
+                    Backend.openLiked();
+            }
         }
 
         TopBar {
@@ -204,9 +211,9 @@ Window {
             accent: Backend.accent
             coverColors: window.coverColors
             page: page
-            albumPage: albumPage
+            albumPage: page
             title: window.album?.name ?? ""
-            buttonCenterX: page.x + 32 + albumPage.playSize / 2
+            buttonCenterX: page.x + 32 + page.playSize / 2
             dockCenterY: window.margin + barHeight / 2
             rightEdge: windowButtons.x - 12
         }
@@ -425,7 +432,7 @@ Window {
         property int sent: 0
         interval: 60
         repeat: true
-        running: Backend.testScroll && !Backend.busy && albumPage.opacity === 1
+        running: Backend.testScroll && !Backend.busy && page.opacity === 1
         onTriggered: {
             if (sent < 8) {
                 pageScroll.notch(-120);
@@ -438,7 +445,7 @@ Window {
     }
     FrameAnimation {
         running: scrollTest.running
-        onTriggered: console.log("scrolltest", (elapsedTime * 1000).toFixed(1), page.contentY.toFixed(2))
+        onTriggered: console.log("scrolltest", (elapsedTime * 1000).toFixed(1), page.scrollY.toFixed(2))
     }
 
     // PRISM_TEST_PLAY: play the album from track 2, seek, pause, skip, and
@@ -449,7 +456,7 @@ Window {
         property int step: 0
         interval: 1500
         repeat: true
-        running: Backend.testPlay && !Backend.busy && albumPage.opacity === 1
+        running: Backend.testPlay && !Backend.busy && page.opacity === 1
         onTriggered: {
             const s = () => console.log("playtest", step, "playing", Backend.playing,
                 "index", Backend.queueIndex, "pos", Backend.position.toFixed(1),
@@ -476,12 +483,12 @@ Window {
             // FROM: scroll there first and let things settle, then jump to
             // SCROLL, to catch a transition in the other direction.
             if (Backend.shotScrollFrom >= 0) {
-                page.contentY = Math.min(Backend.shotScrollFrom, page.contentHeight - page.height);
+                page.scrollTo(Backend.shotScrollFrom);
                 shotJump.start();
                 return;
             }
             if (Backend.shotScroll > 0)
-                page.contentY = Math.min(Backend.shotScroll, page.contentHeight - page.height);
+                page.scrollTo(Backend.shotScroll);
             shotGrab.start();
         }
     }
@@ -489,7 +496,7 @@ Window {
         id: shotJump
         interval: 900
         onTriggered: {
-            page.contentY = Math.min(Backend.shotScroll, page.contentHeight - page.height);
+            page.scrollTo(Backend.shotScroll);
             shotGrab.start();
         }
     }

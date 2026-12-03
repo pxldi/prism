@@ -39,6 +39,10 @@ pub struct Song {
     pub title: String,
     #[serde(default)]
     pub artist: String,
+    #[serde(default)]
+    pub album: String,
+    pub album_id: Option<String>,
+    pub cover_art: Option<String>,
     pub track: Option<i32>,
     pub disc_number: Option<i32>,
     #[serde(default)]
@@ -152,6 +156,14 @@ impl Client {
         let v = self.call("getAlbum", &[("id", id)])?;
         let album = v.get("album").cloned().ok_or("getAlbum: no album")?;
         serde_json::from_value(album).map_err(|e| format!("getAlbum: {e}"))
+    }
+
+    /// Starred songs. Every one carries its `starred` timestamp, which is
+    /// what "sort by date liked" uses.
+    pub fn starred_songs(&self) -> Result<Vec<Song>, String> {
+        let v = self.call("getStarred2", &[])?;
+        let songs = v.pointer("/starred2/song").cloned().unwrap_or(Value::Array(vec![]));
+        serde_json::from_value(songs).map_err(|e| format!("getStarred2: {e}"))
     }
 
     /// URL mpv streams a song from. It carries the auth parameters, so it

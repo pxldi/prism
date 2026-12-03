@@ -16,7 +16,8 @@ Item {
     id: root
 
     required property Item backdrop
-    required property Flickable page
+    // An AlbumPage: a ListView with scrollY, maxScrollY and scrollTo().
+    required property Item page
     required property Item albumPage
     property Item tintSource: null
     property Item blurSource: null
@@ -34,7 +35,7 @@ Item {
     readonly property real barHeight: 60
     readonly property real button: 44
     readonly property real dockAt: albumPage.playCenterY - dockCenterY
-    readonly property bool past: page.contentY >= dockAt && page.contentHeight > page.height
+    readonly property bool past: page.scrollY >= dockAt && page.maxScrollY > 0
 
     property real dock: past ? 1 : 0
     Behavior on dock { NumberAnimation { duration: 440; easing.type: Easing.OutCubic } }
@@ -42,7 +43,7 @@ Item {
     readonly property bool shown: past || dock > 0.001
 
     // Where the album's button is now, and how big.
-    readonly property real albumY: page.y + albumPage.playCenterY - page.contentY
+    readonly property real albumY: page.y + albumPage.playCenterY - page.scrollY
     readonly property real albumSize: albumPage.playSize * albumPage.playScale
     // The bar's button: at the bar when docked, on the album's button when
     // not. Above the bar (scrolled past fast) it simply stays at the bar.
@@ -56,7 +57,7 @@ Item {
         target: root.albumPage
         property: "playScale"
         value: {
-            const t = Math.max(0, Math.min(1, (root.page.contentY - (root.dockAt - 90)) / 90));
+            const t = Math.max(0, Math.min(1, (root.page.scrollY - (root.dockAt - 90)) / 90));
             return 1 - (1 - root.button / root.albumPage.playSize) * t;
         }
     }

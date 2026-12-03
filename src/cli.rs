@@ -36,6 +36,12 @@ pub fn check() -> Result<(), String> {
         let album = client.album(&first.id)?;
         println!("\n{} - {}: {} songs", album.artist, album.name, album.song.len());
     }
+    let mut liked = client.starred_songs()?;
+    liked.sort_by(|a, b| b.starred.cmp(&a.starred));
+    println!("\nLiked songs: {}", liked.len());
+    for s in liked.iter().take(5) {
+        println!("  {}  {} - {}", s.starred.as_deref().unwrap_or("?"), s.artist, s.title);
+    }
     println!("\nCover colors (accent | mesh):");
     for a in albums.iter().take(8) {
         let Some(id) = a.cover_art.as_deref() else { continue };
