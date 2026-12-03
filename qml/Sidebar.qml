@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 
 // Navigation on top, the album library below.
 Item {
@@ -15,6 +14,9 @@ Item {
     // minus the inset.
     readonly property real itemRadius: Math.max(6, radius - 8)
     property var albums: []
+    // The page on screen: "album" or "liked"; highlights the nav entry.
+    property string view: "album"
+    signal navigate(string target)
     property string currentId
     property color accent
     signal albumClicked(string id)
@@ -29,7 +31,7 @@ Item {
         accent: root.accent
         coverColors: root.coverColors
         width: parent.width
-        height: 112
+        height: 160
 
         Column {
             anchors.fill: parent
@@ -38,14 +40,17 @@ Item {
 
             Repeater {
                 model: [
-                    { icon: Icons.home, label: qsTr("Home"), active: false },
-                    { icon: Icons.search, label: qsTr("Search"), active: false },
+                    { target: "home", icon: Icons.home, label: qsTr("Home") },
+                    { target: "liked", icon: Icons.heart, label: qsTr("Liked Songs") },
+                    { target: "search", icon: Icons.search, label: qsTr("Search") },
                 ]
                 NavItem {
                     required property var modelData
                     width: parent.width
                     icon: modelData.icon
                     label: modelData.label
+                    active: root.view === modelData.target
+                    onClicked: root.navigate(modelData.target)
                 }
             }
         }
@@ -151,34 +156,10 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     width: 48; height: 48
 
-                    Rectangle {
+                    RoundImage {
                         anchors.fill: parent
                         radius: 6
-                        color: Qt.rgba(1, 1, 1, 0.08)
-                    }
-                    Image {
-                        id: img
-                        anchors.fill: parent
                         source: entry.modelData.cover ?? ""
-                        sourceSize: Qt.size(96, 96)
-                        fillMode: Image.PreserveAspectCrop
-                        asynchronous: true
-                        visible: false
-                    }
-                    Rectangle {
-                        id: thumbMask
-                        anchors.fill: parent
-                        radius: 6
-                        visible: false
-                        layer.enabled: true
-                    }
-                    MultiEffect {
-                        anchors.fill: parent
-                        source: img
-                        maskEnabled: true
-                        maskSource: thumbMask
-                        opacity: img.status === Image.Ready ? 1 : 0
-                        Behavior on opacity { NumberAnimation { duration: Theme.medium } }
                     }
                 }
 
@@ -222,15 +203,19 @@ Item {
         id: navItem
         property string icon
         property string label
+        property bool active: false
+        signal clicked
         height: 44
 
         readonly property bool hovered: navHover.hovered
         HoverHandler { id: navHover; cursorShape: Qt.PointingHandCursor }
+        TapHandler { onTapped: navItem.clicked() }
 
         Rectangle {
             anchors.fill: parent
             radius: root.itemRadius
-            color: navItem.hovered ? Theme.hover : "transparent"
+            color: navItem.active ? Qt.alpha(root.accent, 0.16)
+                 : navItem.hovered ? Theme.hover : "transparent"
             Behavior on color { ColorAnimation { duration: Theme.fast } }
         }
         IconButton {
@@ -239,7 +224,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             icon: navItem.icon
             iconSize: 24
-            color: navItem.hovered ? Theme.text : Theme.textDim
+            color: navItem.active ? root.accent : (navItem.hovered ? Theme.text : Theme.textDim)
             hoverBackground: "transparent"
             enabled: false
         }
@@ -248,7 +233,7 @@ Item {
             anchors.leftMargin: 10
             anchors.verticalCenter: parent.verticalCenter
             text: navItem.label
-            color: navItem.hovered ? Theme.text : Theme.textDim
+            color: navItem.active || navItem.hovered ? Theme.text : Theme.textDim
             font.family: Theme.font
             font.pixelSize: 16
             font.weight: Font.Bold

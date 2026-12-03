@@ -1,0 +1,159 @@
+//! Playback through libmpv. mpv holds the whole queue as its playlist, so it
+//! can play gaplessly and prefetch the next track itself.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use libmpv2::events::{Event, PropertyData};
+use libmpv2::{Format, Mpv, mpv_end_file_reason};
+
+#[derive(Debug, Clone)]
+pub enum PlayerEvent {
+    /// Seconds into the current track.
+    Position(f64),
+    Duration(f64),
+    Paused(bool),
+    /// Index in the queue; -1 when nothing is loaded.
+    Index(i64),
+    /// mpv has nothing left to play.
+    Idle(bool),
+    /// The user or the player jumped inside the track.
+    Seeked,
+    Error(String),
+}
+
+pub struct Player {
+    mpv: Arc<Mpv>,
+}
+
+impl Player {
+    pub fn new() -> Result<Self, String> {
+        // Qt sets the process locale from the environment; mpv refuses to
+        // start unless numbers are formatted the C way.
+        // SAFETY: called on the GUI thread before mpv or any other thread
+        // that reads the locale exists.
+        unsafe { libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr()) };
+
+        let mpv = Mpv::with_initializer(|init| {
+            for (key, value) in [
+                ("vid", "no"),
+                ("audio-display", "no"),
+                ("terminal", "no"),
+                ("input-default-bindings", "no"),
+                ("ytdl", "no"),
+                ("idle", "yes"),
+                ("gapless-audio", "yes"),
+                ("prefetch-playlist", "yes"),
+                ("replaygain", "album"),
+                ("replaygain-clip", "no"),
+                ("audio-client-name", "prism"),
+                ("cache", "yes"),
+            ] {
+                init.set_option(key, value)?;
+            }
+            // Tests run with PRISM_AO=null so nothing reaches the speakers.
+            if let Ok(ao) = std::env::var("PRISM_AO") {
+                init.set_option("ao", ao.as_str())?;
+            }
+            Ok(())
+        })
+        .map_err(|e| format!("mpv: {e}"))?;
+        Ok(Self { mpv: Arc::new(mpv) })
+    }
+
+    /// Starts the thread that turns mpv events into `PlayerEvent`s.
+    pub fn spawn_events(&self, emit: impl Fn(PlayerEvent) + Send + 'static) {
+        let mpv = self.mpv.clone();
+        std::thread::spawn(move || {
+            let observe = [
+                ("pause", Format::Flag),
+                ("duration", Format::Double),
+                ("playlist-pos", Format::Int64),
+                ("idle-active", Format::Flag),
+            ];
+            for (id, (name, format)) in observe.iter().enumerate() {
+                if let Err(e) = mpv.observe_property(name, *format, id as u64) {
+                    emit(PlayerEvent::Error(format!("observe {name}: {e}")));
+                }
+            }
+            // The position is polled instead of observed: mpv reports it on
+            // every audio frame, far more often than the UI needs.
+            let mut last_poll = Instant::now();
+            loop {
+                if let Some(Ok(event)) = mpv.wait_event(0.1) {
+                    match event {
+                        Event::PropertyChange { name, change, .. } => match (name, change) {
+                            ("pause", PropertyData::Flag(p)) => emit(PlayerEvent::Paused(p)),
+                            ("duration", PropertyData::Double(d)) => emit(PlayerEvent::Duration(d)),
+                            ("playlist-pos", PropertyData::Int64(i)) => emit(PlayerEvent::Index(i)),
+                            ("idle-active", PropertyData::Flag(i)) => emit(PlayerEvent::Idle(i)),
+                            _ => {}
+                        },
+                        Event::PlaybackRestart => emit(PlayerEvent::Seeked),
+                        Event::EndFile(reason) if reason == mpv_end_file_reason::Error => {
+                            emit(PlayerEvent::Error("mpv could not play the track".into()))
+                        }
+                        Event::Shutdown => return,
+                        _ => {}
+                    }
+                }
+                if last_poll.elapsed() >= Duration::from_millis(200) {
+                    last_poll = Instant::now();
+                    if let Ok(pos) = mpv.get_property::<f64>("time-pos") {
+                        emit(PlayerEvent::Position(pos));
+                    }
+                }
+            }
+        });
+    }
+
+    /// Replaces the queue and starts playing at `start`. The playlist is
+    /// built completely before playback starts, so mpv's index never points
+    /// at a track it is not playing.
+    pub fn load(&self, urls: &[String], start: usize) -> Result<(), String> {
+        if start >= urls.len() {
+            return Err("empty queue".into());
+        }
+        self.cmd("stop", &[])?;
+        for url in urls {
+            self.cmd("loadfile", &[url, "append"])?;
+        }
+        self.mpv.set_property("playlist-pos", start as i64).map_err(|e| e.to_string())?;
+        self.mpv.set_property("pause", false).map_err(|e| e.to_string())
+    }
+
+    pub fn set_paused(&self, paused: bool) {
+        let _ = self.mpv.set_property("pause", paused);
+    }
+
+    /// Skipping also resumes, as in other players.
+    pub fn next(&self) {
+        let _ = self.cmd("playlist-next", &["weak"]);
+        self.set_paused(false);
+    }
+
+    pub fn previous(&self) {
+        let _ = self.cmd("playlist-prev", &["weak"]);
+        self.set_paused(false);
+    }
+
+    pub fn position(&self) -> f64 {
+        self.mpv.get_property::<f64>("time-pos").unwrap_or(0.0)
+    }
+
+    pub fn seek(&self, seconds: f64) {
+        let _ = self.cmd("seek", &[&format!("{seconds:.3}"), "absolute"]);
+    }
+
+    /// 0.0 to 1.0, passed on linearly: mpv already applies a cubic curve to
+    /// its `volume` (measured: 50 gives -18 dB, 25 gives -36 dB), which is
+    /// close to how loudness is heard. A second curve here made half the
+    /// slider -54 dB.
+    pub fn set_volume(&self, volume: f64) {
+        let _ = self.mpv.set_property("volume", volume.clamp(0.0, 1.0) * 100.0);
+    }
+
+    fn cmd(&self, name: &str, args: &[&str]) -> Result<(), String> {
+        self.mpv.command(name, args).map_err(|e| format!("mpv {name}: {e}"))
+    }
+}

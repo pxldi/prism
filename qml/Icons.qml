@@ -33,6 +33,24 @@ QtObject {
         return m + ":" + (s < 10 ? "0" : "") + s;
     }
 
+    // "Today", "Yesterday", "3 days ago", else the date.
+    function relativeDate(iso) {
+        if (!iso)
+            return "";
+        const d = new Date(iso);
+        const day = 24 * 3600 * 1000;
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const days = Math.floor((today - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / day);
+        if (days <= 0)
+            return qsTr("Today");
+        if (days === 1)
+            return qsTr("Yesterday");
+        if (days < 7)
+            return qsTr("%1 days ago").arg(days);
+        return Qt.formatDate(d, "d MMM yyyy");
+    }
+
     function longDuration(seconds) {
         var h = Math.floor(seconds / 3600);
         var m = Math.round((seconds % 3600) / 60);

@@ -39,6 +39,10 @@ pub struct Song {
     pub title: String,
     #[serde(default)]
     pub artist: String,
+    #[serde(default)]
+    pub album: String,
+    pub album_id: Option<String>,
+    pub cover_art: Option<String>,
     pub track: Option<i32>,
     pub disc_number: Option<i32>,
     #[serde(default)]
@@ -152,6 +156,53 @@ impl Client {
         let v = self.call("getAlbum", &[("id", id)])?;
         let album = v.get("album").cloned().ok_or("getAlbum: no album")?;
         serde_json::from_value(album).map_err(|e| format!("getAlbum: {e}"))
+    }
+
+    /// Starred songs. Every one carries its `starred` timestamp, which is
+    /// what "sort by date liked" uses.
+    pub fn starred_songs(&self) -> Result<Vec<Song>, String> {
+        let v = self.call("getStarred2", &[])?;
+        let songs = v.pointer("/starred2/song").cloned().unwrap_or(Value::Array(vec![]));
+        serde_json::from_value(songs).map_err(|e| format!("getStarred2: {e}"))
+    }
+
+    /// Likes or unlikes a song.
+    pub fn set_starred(&self, id: &str, starred: bool) -> Result<(), String> {
+        self.call(if starred { "star" } else { "unstar" }, &[("id", id)]).map(|_| ())
+    }
+
+    /// URL mpv streams a song from. It carries the auth parameters, so it
+    /// goes to mpv only, never to QML or a log. `format=raw` asks for the
+    /// original file instead of a transcode.
+    pub fn stream_url(&self, id: &str) -> String {
+        let mut url = reqwest::Url::parse(&self.endpoint("stream")).expect("server URL");
+        {
+            let mut q = url.query_pairs_mut();
+            for (k, v) in self.auth_params() {
+                q.append_pair(k, &v);
+            }
+            q.append_pair("id", id);
+            q.append_pair("format", "raw");
+        }
+        url.to_string()
+    }
+
+    /// Saves the queue, the current song and the position in it. The Discord
+    /// presence service polls `getPlayQueue` to notice pauses.
+    pub fn save_play_queue(&self, ids: &[String], current: &str, position_ms: u64) -> Result<(), String> {
+        let position = position_ms.to_string();
+        let mut params: Vec<(&str, &str)> = ids.iter().map(|id| ("id", id.as_str())).collect();
+        params.push(("current", current));
+        params.push(("position", &position));
+        self.call("savePlayQueue", &params).map(|_| ())
+    }
+
+    /// `submission = false` reports now playing; `true` records a play,
+    /// which is the only way Aurral counts one.
+    pub fn scrobble(&self, id: &str, started_ms: u64, submission: bool) -> Result<(), String> {
+        let time = started_ms.to_string();
+        let submission = if submission { "true" } else { "false" };
+        self.call("scrobble", &[("id", id), ("time", &time), ("submission", submission)]).map(|_| ())
     }
 
     pub fn cover_art(&self, id: &str, size: u32) -> Result<Vec<u8>, String> {
