@@ -57,7 +57,7 @@ GlassPanel {
             height: nextLabel.height
             visible: root.next.length > 0
             // Only Autoplay's songs left: the heading says so itself.
-            Section { id: nextLabel; text: root.next[0]?.autoplay ? qsTr("Autoplay") : qsTr("Next up") }
+            Section { id: nextLabel; text: root.group(root.next[0]) }
             Text {
                 id: clear
                 anchors.right: parent.right
@@ -73,6 +73,13 @@ GlassPanel {
                 TapHandler { onTapped: Backend.clearQueue() }
             }
         }
+    }
+
+    // What comes next falls into groups, each with its heading: songs you
+    // queued by hand, then the rest of what you played, then Autoplay.
+    function group(entry) {
+        return !entry ? "" : entry.byHand ? qsTr("Next in queue")
+             : entry.autoplay ? qsTr("Autoplay") : qsTr("Next up");
     }
 
     // Dragging a coming song: where it would land, as a slot between rows
@@ -125,7 +132,7 @@ GlassPanel {
             // Index in the whole queue.
             queueIndex: root.current + 1 + index
             // The first song Autoplay added carries its heading.
-            heading: modelData.autoplay && index > 0 && !root.next[index - 1].autoplay ? qsTr("Autoplay") : ""
+            heading: index > 0 && root.group(modelData) !== root.group(root.next[index - 1]) ? root.group(modelData) : ""
         }
 
         // The drop line.
