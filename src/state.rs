@@ -1,0 +1,62 @@
+//! What prism remembers between runs that is not a secret: volume, shuffle,
+//! repeat and the page the queue came from. The queue itself and the
+//! position live on the server (`savePlayQueue`), so they follow the account.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct State {
+    pub volume: f64,
+    pub shuffle: bool,
+    /// "off", "all" or "one".
+    pub repeat: String,
+    /// `queue_source` of the last queue: an album or playlist id, "liked",
+    /// or "search".
+    pub source: String,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self { volume: 0.7, shuffle: false, repeat: "off".into(), source: String::new() }
+    }
+}
+
+/// `PRISM_STATE` points test runs at a file of their own, so they leave the
+/// owner's volume alone.
+fn path() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("PRISM_STATE") {
+        return Some(PathBuf::from(p));
+    }
+    dirs::state_dir().map(|d| d.join("prism").join("state.json"))
+}
+
+pub fn load() -> State {
+    let state: State = path()
+        .and_then(|p| std::fs::read(p).ok())
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
+    State {
+        volume: if state.volume.is_finite() { state.volume.clamp(0.0, 1.0) } else { 0.7 },
+        repeat: if ["off", "all", "one"].contains(&state.repeat.as_str()) { state.repeat } else { "off".into() },
+        ..state
+    }
+}
+
+impl State {
+    /// Writes to a temporary file first, so a crash mid-write cannot leave
+    /// half a file behind.
+    pub fn save(&self) {
+        let Some(path) = path() else { return };
+        let Ok(json) = serde_json::to_vec_pretty(self) else { return };
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let tmp = path.with_extension("json.tmp");
+        if std::fs::write(&tmp, json).is_ok() {
+            let _ = std::fs::rename(&tmp, &path);
+        }
+    }
+}

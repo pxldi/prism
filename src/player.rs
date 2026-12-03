@@ -27,7 +27,9 @@ pub struct Player {
 }
 
 impl Player {
-    pub fn new() -> Result<Self, String> {
+    /// `paused` starts mpv paused, so its first pause report already says
+    /// so; a restored queue must never look like it started playing.
+    pub fn new(paused: bool) -> Result<Self, String> {
         // Qt sets the process locale from the environment; mpv refuses to
         // start unless numbers are formatted the C way.
         // SAFETY: called on the GUI thread before mpv or any other thread
@@ -48,6 +50,7 @@ impl Player {
                 ("replaygain-clip", "no"),
                 ("audio-client-name", "prism"),
                 ("cache", "yes"),
+                ("pause", if paused { "yes" } else { "no" }),
             ] {
                 init.set_option(key, value)?;
             }
@@ -107,10 +110,10 @@ impl Player {
         });
     }
 
-    /// Replaces the queue and starts playing at `start`. The playlist is
-    /// built completely before playback starts, so mpv's index never points
-    /// at a track it is not playing.
-    pub fn load(&self, urls: &[String], start: usize) -> Result<(), String> {
+    /// Replaces the queue and starts playing at `start`, or stays paused
+    /// there. The playlist is built completely before playback starts, so
+    /// mpv's index never points at a track it is not playing.
+    pub fn load(&self, urls: &[String], start: usize, paused: bool) -> Result<(), String> {
         if start >= urls.len() {
             return Err("empty queue".into());
         }
@@ -119,7 +122,7 @@ impl Player {
             self.cmd("loadfile", &[url, "append"])?;
         }
         self.mpv.set_property("playlist-pos", start as i64).map_err(|e| e.to_string())?;
-        self.mpv.set_property("pause", false).map_err(|e| e.to_string())
+        self.mpv.set_property("pause", paused).map_err(|e| e.to_string())
     }
 
     /// Puts new tracks around the one playing, which keeps playing: `before`

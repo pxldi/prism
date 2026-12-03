@@ -21,6 +21,7 @@ fn main() {
         "qml/LinkText.qml",
         "qml/Cards.qml",
         "qml/SearchPage.qml",
+        "qml/HomePage.qml",
         "qml/TopBar.qml",
         "qml/WindowButtons.qml",
         "qml/ResizeEdges.qml",

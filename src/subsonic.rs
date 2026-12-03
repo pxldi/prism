@@ -120,6 +120,17 @@ pub struct Playlist {
     pub entry: Vec<Song>,
 }
 
+/// The queue saved with `savePlayQueue`; `position` is in milliseconds.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayQueue {
+    pub current: Option<String>,
+    #[serde(default)]
+    pub position: u64,
+    #[serde(default)]
+    pub entry: Vec<Song>,
+}
+
 #[derive(Debug, Default)]
 pub struct Starred {
     pub songs: Vec<Song>,
@@ -334,6 +345,16 @@ impl Client {
         let v = self.call("getPlaylist", &[("id", id)])?;
         let p = v.get("playlist").cloned().ok_or("getPlaylist: no playlist")?;
         serde_json::from_value(p).map_err(|e| format!("getPlaylist: {e}"))
+    }
+
+    /// The queue last saved for this account, from any client; `None` if
+    /// there is none.
+    pub fn play_queue(&self) -> Result<Option<PlayQueue>, String> {
+        let v = self.call("getPlayQueue", &[])?;
+        match v.get("playQueue") {
+            None => Ok(None),
+            Some(q) => serde_json::from_value(q.clone()).map(Some).map_err(|e| format!("getPlayQueue: {e}")),
+        }
     }
 
     /// Likes or unlikes a song.

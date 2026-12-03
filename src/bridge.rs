@@ -13,7 +13,7 @@ use crate::mpris::{Command, Mpris, Update};
 use crate::playback::{Report, Session};
 use crate::player::{Player, PlayerEvent};
 use crate::subsonic::{Client, Song};
-use crate::{covers, credentials, palette};
+use crate::{covers, credentials, palette, state};
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -78,6 +78,11 @@ pub mod qobject {
         #[qproperty(QString, queue_json)]
         /// Results of the last search, as JSON.
         #[qproperty(QString, search_json)]
+        /// Album shelves for the home page, as JSON.
+        #[qproperty(QString, home_json)]
+        /// What the window shows first: "home", or "page" when a test or
+        /// tools/shot asked for a specific page.
+        #[qproperty(QString, start_view)]
         #[qproperty(i32, queue_index)]
         /// Likes changed in this session, as a JSON object id -> bool. Rows
         /// prefer it over the `starred` flag they were loaded with.
@@ -116,6 +121,10 @@ pub mod qobject {
 
         #[qinvokable]
         fn open_artist(self: Pin<&mut Backend>, id: &QString);
+
+        /// Reloads the home page's shelves.
+        #[qinvokable]
+        fn open_home(self: Pin<&mut Backend>);
 
         /// Searches songs, albums and artists; an empty query clears.
         #[qinvokable]
@@ -209,6 +218,8 @@ pub struct BackendRust {
     repeat: QString,
     queue_json: QString,
     search_json: QString,
+    home_json: QString,
+    start_view: QString,
     /// The query results are wanted for; older answers are dropped.
     search_query: String,
     search_songs: Vec<QueueEntry>,
@@ -241,6 +252,8 @@ pub struct BackendRust {
     /// it, older positions from the poll are dropped, or the bar would jump
     /// back to the old time for a moment.
     seek_target: Option<(f64, std::time::Instant)>,
+    /// Where the restored song continues, applied once mpv has loaded it.
+    pending_seek: Option<f64>,
 }
 
 enum Page {
@@ -268,6 +281,7 @@ struct QueueEntry {
 impl Default for BackendRust {
     fn default() -> Self {
         let p = palette::Palette::default();
+        let saved = state::load();
         Self {
             status: QString::from("Starting"),
             busy: false,
@@ -298,13 +312,23 @@ impl Default for BackendRust {
             playing: false,
             position: 0.0,
             duration: 0.0,
-            volume: 0.7,
+            volume: saved.volume,
             now_json: QString::from("null"),
             queue_source: QString::default(),
-            shuffle: false,
-            repeat: QString::from("off"),
+            shuffle: saved.shuffle,
+            repeat: QString::from(&saved.repeat),
             queue_json: QString::from("[]"),
             search_json: QString::from("null"),
+            home_json: QString::from("null"),
+            start_view: QString::from(
+                if std::env::var("PRISM_START").is_ok_and(|s| s == "home") {
+                    "home"
+                } else if std::env::var_os("PRISM_ALBUM").is_some() || std::env::var_os("PRISM_START").is_some_and(|s| !s.is_empty()) {
+                    "page"
+                } else {
+                    "home"
+                },
+            ),
             search_query: String::new(),
             search_songs: Vec::new(),
             natural: Vec::new(),
@@ -325,6 +349,7 @@ impl Default for BackendRust {
             paused: false,
             mpris: None,
             seek_target: None,
+            pending_seek: None,
         }
     }
 }
@@ -378,6 +403,7 @@ impl qobject::Backend {
                     let reports = spawn_reporter(client.clone());
                     this.as_mut().rust_mut().reports = Some(reports);
                     this.as_mut().rust_mut().client = Some(client);
+                    this.as_mut().restore_queue();
                     this.as_mut().set_library_json(QString::from(&library));
                     this.as_mut().set_status(QString::from(""));
                     // tools/shot: START=liked or START=playlist opens that first.
@@ -398,7 +424,13 @@ impl qobject::Backend {
                                 .find(|i| i["kind"] == "artist")
                                 .and_then(|i| i["id"].as_str().map(str::to_string))
                         });
-                    if start == "liked" {
+                    let home = this.start_view.to_string() == "home";
+                    // Home loads in any case: it is also there when the
+                    // window starts on another page.
+                    this.as_mut().open_home();
+                    if home {
+                        this.as_mut().set_busy(false);
+                    } else if start == "liked" {
                         this.open_liked();
                     } else if let (true, Some(id)) = (start == "playlist", first_playlist) {
                         this.open_playlist(&QString::from(&id));
@@ -496,12 +528,21 @@ impl qobject::Backend {
     fn play_album(self: Pin<&mut Self>, index: i32) {
         let Some(shown) = self.shown.as_ref() else { return };
         let (queue, source) = (shown.entries.clone(), shown.id.clone());
-        self.play_entries(queue, index, source);
+        self.play_entries(queue, index, source, None);
+    }
+
+    fn open_home(self: Pin<&mut Self>) {
+        let Some(client) = self.client.clone() else { return };
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let json = load_home(&client);
+            qt.queue(move |mut this| this.as_mut().set_home_json(QString::from(&json))).ok();
+        });
     }
 
     fn play_search(self: Pin<&mut Self>, index: i32) {
         let queue = self.search_songs.clone();
-        self.play_entries(queue, index, "search".to_string());
+        self.play_entries(queue, index, "search".to_string(), None);
     }
 
     fn search(mut self: Pin<&mut Self>, query: &QString) {
@@ -534,7 +575,10 @@ impl qobject::Backend {
         });
     }
 
-    fn play_entries(mut self: Pin<&mut Self>, queue: Vec<QueueEntry>, index: i32, source: String) {
+    /// Replaces the queue and plays from `index`. With `resume`, the queue
+    /// is the one restored at startup: it keeps its order and waits paused
+    /// at that many seconds.
+    fn play_entries(mut self: Pin<&mut Self>, queue: Vec<QueueEntry>, index: i32, source: String, resume: Option<f64>) {
         let Some(client) = self.client.clone() else { return };
         if queue.is_empty() {
             return;
@@ -542,19 +586,19 @@ impl qobject::Backend {
         let start = (index.max(0) as usize).min(queue.len() - 1);
         // With shuffle on, the chosen song plays first and the rest follow
         // in random order.
-        let order: Vec<usize> = if self.shuffle {
+        let order: Vec<usize> = if self.shuffle && resume.is_none() {
             let mut rest: Vec<usize> = (0..queue.len()).filter(|i| *i != start).collect();
             shuffle_in_place(&mut rest);
             std::iter::once(start).chain(rest).collect()
         } else {
             (0..queue.len()).collect()
         };
-        let first = if self.shuffle { 0 } else { start };
+        let first = if self.shuffle && resume.is_none() { 0 } else { start };
         let natural = queue;
         let queue: Vec<QueueEntry> = order.iter().map(|&i| natural[i].clone()).collect();
         let urls: Vec<String> = queue.iter().map(|e| client.stream_url(&e.song.id)).collect();
         if self.player.is_none() {
-            match Player::new() {
+            match Player::new(resume.is_some()) {
                 Ok(player) => {
                     let qt = self.qt_thread();
                     player.spawn_events(move |event| {
@@ -585,9 +629,16 @@ impl qobject::Backend {
         rust.queue = queue;
         rust.natural = natural;
         rust.order = order;
-        rust.reorder_target = None;
+        // mpv passes other indices on the way to `first`; only `first`
+        // is the song that plays.
+        rust.reorder_target = Some(first as i64);
+        rust.pending_seek = resume.filter(|p| *p > 0.5);
+        if resume.is_some() {
+            rust.paused = true;
+            rust.session.on_paused(true);
+        }
         if let Some(player) = rust.player.as_ref() {
-            if let Err(e) = player.load(&urls, first) {
+            if let Err(e) = player.load(&urls, first, resume.is_some()) {
                 drop(rust);
                 self.as_mut().set_status(QString::from(&e));
                 return;
@@ -596,6 +647,57 @@ impl qobject::Backend {
         drop(rust);
         self.as_mut().set_queue_source(QString::from(&source));
         self.as_mut().publish_queue();
+        self.save_state();
+    }
+
+    fn save_state(&self) {
+        state::State {
+            volume: self.volume,
+            shuffle: self.shuffle,
+            repeat: self.repeat.to_string(),
+            source: self.queue_source.to_string(),
+        }
+        .save();
+    }
+
+    /// Loads the queue the server saved last time, paused where it stopped,
+    /// unless something already plays.
+    fn restore_queue(self: Pin<&mut Self>) {
+        // The play test starts its own queue.
+        if self.test_play {
+            return;
+        }
+        let Some(client) = self.client.clone() else { return };
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let saved = match client.play_queue() {
+                Ok(Some(q)) if !q.entry.is_empty() => q,
+                Ok(_) => return,
+                Err(e) => {
+                    eprintln!("prism: restore queue: {e}");
+                    return;
+                }
+            };
+            qt.queue(move |this| {
+                if this.player.is_some() {
+                    return;
+                }
+                let index = saved.current.as_ref().and_then(|c| saved.entry.iter().position(|s| &s.id == c)).unwrap_or(0);
+                let queue = saved
+                    .entry
+                    .into_iter()
+                    .map(|song| QueueEntry {
+                        album_id: song.album_id.clone().unwrap_or_default(),
+                        album_name: song.album.clone(),
+                        cover: song.cover_art.as_deref().map(|c| covers::file_url(&covers::path(c, 128))),
+                        song,
+                    })
+                    .collect();
+                let source = state::load().source;
+                this.play_entries(queue, index as i32, source, Some(saved.position as f64 / 1000.0));
+            })
+            .ok();
+        });
     }
 
     fn publish_queue(mut self: Pin<&mut Self>) {
@@ -616,6 +718,7 @@ impl qobject::Backend {
     fn toggle_shuffle(mut self: Pin<&mut Self>) {
         let on = !self.shuffle;
         self.as_mut().set_shuffle(on);
+        self.save_state();
         if let Some(mpris) = self.mpris.as_ref() {
             mpris.send(Update::Shuffle(on));
         }
@@ -672,6 +775,7 @@ impl qobject::Backend {
             mpris.send(Update::Repeat(mode.to_string()));
         }
         self.as_mut().set_repeat(QString::from(mode));
+        self.save_state();
     }
 
     fn play_queue_index(self: Pin<&mut Self>, index: i32) {
@@ -731,6 +835,7 @@ impl qobject::Backend {
             mpris.send(Update::Volume(volume));
         }
         self.as_mut().set_volume(volume);
+        self.save_state();
     }
 
     fn cover_url(mut self: Pin<&mut Self>, id: &QString, size: i32, radius: f64) -> QString {
@@ -971,6 +1076,15 @@ impl qobject::Backend {
             }
             PlayerEvent::Duration(d) => {
                 self.as_mut().set_duration(d);
+                if d > 0.0 {
+                    if let Some(p) = self.as_mut().rust_mut().pending_seek.take() {
+                        if let Some(player) = self.player.as_ref() {
+                            player.seek(p);
+                        }
+                        self.as_mut().rust_mut().seek_target = Some((p, std::time::Instant::now()));
+                        self.as_mut().set_position(p);
+                    }
+                }
                 self.as_mut().rust_mut().session.on_duration(d);
                 vec![]
             }
@@ -1264,6 +1378,22 @@ fn cover_palette(client: &Client, cover_id: &str) -> palette::Palette {
         .and_then(|p| std::fs::read(p).ok())
         .map(|b| palette::from_image(&b))
         .unwrap_or_default()
+}
+
+/// The home page's album shelves: recently played, most played, newest.
+fn load_home(client: &Client) -> String {
+    let lists = std::thread::scope(|s| {
+        let get = |kind: &'static str| s.spawn(move || client.album_list(kind, 14).unwrap_or_default());
+        let (recent, frequent, newest) = (get("recent"), get("frequent"), get("newest"));
+        (recent.join().unwrap_or_default(), frequent.join().unwrap_or_default(), newest.join().unwrap_or_default())
+    });
+    let shelf = |albums: &[crate::subsonic::AlbumSummary]| -> Vec<serde_json::Value> {
+        albums
+            .iter()
+            .map(|a| json!({ "id": a.id, "name": a.name, "sub": a.artist, "coverId": a.cover_art }))
+            .collect()
+    };
+    json!({ "recent": shelf(&lists.0), "frequent": shelf(&lists.1), "newest": shelf(&lists.2) }).to_string()
 }
 
 fn search_page(query: &str, found: crate::subsonic::Found) -> (String, Vec<QueueEntry>) {

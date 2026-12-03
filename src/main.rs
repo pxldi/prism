@@ -6,6 +6,7 @@ mod mpris;
 mod palette;
 mod playback;
 mod player;
+mod state;
 mod subsonic;
 
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QUrl};
