@@ -35,6 +35,11 @@ pub struct Session {
     position: f64,
     /// A seek happened; save once the new position is known.
     save_pending: bool,
+    /// The server heard "now playing" for the current song. A song that
+    /// starts paused (the queue restored at startup) waits until it really
+    /// plays: Next on a paused song unpauses first, and that song must not
+    /// count as playing.
+    announced: bool,
 }
 
 fn now_ms() -> u64 {
@@ -76,9 +81,19 @@ impl Session {
         self.position = 0.0;
         self.duration = 0.0;
         self.started_ms = now;
+        self.announced = false;
+        if self.paused {
+            return vec![];
+        }
+        self.announce(now)
+    }
+
+    fn announce(&mut self, now: u64) -> Vec<Report> {
         let Some(id) = self.current_id().map(str::to_string) else {
             return vec![];
         };
+        self.announced = true;
+        self.started_ms = now;
         vec![Report::NowPlaying { id, started_ms: now }, self.save()]
     }
 
@@ -92,6 +107,9 @@ impl Session {
         }
         self.paused = paused;
         self.last_position = None;
+        if !paused && !self.announced {
+            return vec![];
+        }
         self.reports_if_playing_something(|s| vec![s.save()])
     }
 
@@ -119,9 +137,12 @@ impl Session {
             let id = self.current_id().unwrap_or_default().to_string();
             return vec![Report::NowPlaying { id, started_ms: self.started_ms }];
         }
+        let mut out = vec![];
+        if !self.paused && !self.announced && self.current_id().is_some() {
+            out = self.announce(now_ms());
+        }
         let step = self.last_position.map(|last| position - last);
         self.last_position = Some(position);
-        let mut out = vec![];
         if self.save_pending && self.index.is_some() {
             self.save_pending = false;
             out.push(self.save());
@@ -189,6 +210,35 @@ mod tests {
         let r = s.on_index(0, 1000);
         assert_eq!(r[0], Report::NowPlaying { id: "a".into(), started_ms: 1000 });
         assert!(matches!(r[1], Report::SaveQueue { ref current, .. } if current == "a"));
+    }
+
+    #[test]
+    fn restored_queue_stays_quiet_until_play() {
+        let mut s = session();
+        assert!(s.on_paused(true).is_empty());
+        assert!(s.on_index(1, 1000).is_empty());
+        s.on_duration(200.0);
+        assert!(s.on_seeked().is_empty());
+        assert!(play(&mut s, 80.0, 90.0).is_empty());
+        assert!(s.on_paused(false).is_empty());
+        let r = s.on_position(90.2);
+        assert!(matches!(r[0], Report::NowPlaying { ref id, .. } if id == "b"));
+        assert!(matches!(r[1], Report::SaveQueue { ref current, position_ms, .. } if current == "b" && position_ms >= 90_000));
+        // Pausing again is an ordinary pause: one save, no second announce.
+        let r = s.on_paused(true);
+        assert_eq!(r.len(), 1);
+        assert!(matches!(r[0], Report::SaveQueue { .. }));
+    }
+
+    #[test]
+    fn next_on_a_restored_song_announces_only_the_next() {
+        let mut s = session();
+        s.on_paused(true);
+        s.on_index(0, 1000);
+        assert!(s.on_paused(false).is_empty());
+        let r = s.on_index(1, 2000);
+        assert_eq!(r[0], Report::NowPlaying { id: "b".into(), started_ms: 2000 });
+        assert!(s.on_position(0.2).is_empty());
     }
 
     #[test]
