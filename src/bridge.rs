@@ -27,7 +27,9 @@ pub mod qobject {
     unsafe extern "C++" {
         include!("prism/window_effects.h");
         #[namespace = "prism"]
-        fn enable_blur_behind(enable: bool);
+        fn enable_blur_behind(enable: bool, radius: i32);
+        #[namespace = "prism"]
+        fn blur_available() -> bool;
         #[namespace = "prism"]
         fn use_alpha_buffer();
         #[namespace = "prism"]
@@ -119,8 +121,15 @@ pub mod qobject {
         #[qinvokable]
         fn open_album(self: Pin<&mut Backend>, id: &QString);
 
+        /// Blur behind the window, inside corners of `radius` px.
         #[qinvokable]
-        fn enable_window_blur(self: &Backend, enable: bool);
+        fn enable_window_blur(self: &Backend, enable: bool, radius: i32);
+
+        /// Whether the window can be translucent: KWin blurs behind it and
+        /// PRISM_OPAQUE is not set. Without blur the desktop would show
+        /// through sharp.
+        #[qinvokable]
+        fn window_blur_available(self: &Backend) -> bool;
 
         #[qinvokable]
         fn window_shadow(self: &Backend, radius: i32, enable: bool);
@@ -607,8 +616,12 @@ impl qobject::Backend {
         });
     }
 
-    fn enable_window_blur(&self, enable: bool) {
-        qobject::enable_blur_behind(enable);
+    fn window_blur_available(&self) -> bool {
+        std::env::var_os("PRISM_OPAQUE").is_none_or(|v| v.is_empty()) && qobject::blur_available()
+    }
+
+    fn enable_window_blur(&self, enable: bool, radius: i32) {
+        qobject::enable_blur_behind(enable, radius);
     }
 
     fn window_shadow(&self, radius: i32, enable: bool) {

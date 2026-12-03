@@ -16,6 +16,7 @@
 #                    playlist; rename and confirm with START=playlist)
 #   QUEUE=1          start with the queue panel open
 #   PLAY=1           play (the page's album, else the restored queue), silent
+#   BLUR=1           translucent window (the shot cannot show KWin's blur)
 #   START=liked      open the liked songs instead (or START=playlist, artist, home)
 #   FROM=<px>        scroll here first, settle, then jump to SCROLL
 #   SETTLE=400       ms between scrolling and the shot (catch an animation midway)
@@ -61,6 +62,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Shots grab the window, which cannot include KWin's blur, so they are
+# opaque unless BLUR asks for the translucent window.
+opaque=1
+[[ -n "${BLUR:-}" ]] && opaque=
+
 # PLAY plays without sound and without telling the server.
 quiet=(env)
 [[ -n "${PLAY:-}" ]] && quiet=(env PRISM_AO=null PRISM_DRY_REPORTS=1)
@@ -86,6 +92,7 @@ PRISM_SEARCH="${SEARCH:-}" \
 PRISM_MENU="${MENU:-}" \
 PRISM_QUEUE="${QUEUE:-}" \
 PRISM_PLAY="${PLAY:-}" \
+PRISM_OPAQUE="$opaque" \
 PRISM_LOOK="${LOOK:-floating}" \
 PRISM_EDGE="${EDGE:-aurora}" \
     "${quiet[@]}" timeout 30 "$root/target/debug/prism" || true

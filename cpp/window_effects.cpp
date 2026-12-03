@@ -9,6 +9,9 @@
 #include <QtGui/QImage>
 #include <QtGui/QPainter>
 #include <QtGui/QPainterPath>
+#include <QtGui/QRegion>
+#include <QtDBus/QDBusInterface>
+#include <QtDBus/QDBusReply>
 #include <QtGui/QPlatformSurfaceEvent>
 #include <QtGui/QWindow>
 #include <QtQuick/QQuickWindow>
@@ -26,22 +29,42 @@ class BlurApplier : public QObject
 public:
     bool enable = true;
     bool blurRequested = false;
+    int blurRadius = 0;
     int shadowRadius = 0;
     bool shadowEnabled = false;
     QHash<QWindow *, QPointer<KWindowShadow>> shadows;
 
     void applyShadow(QWindow *window);
 
+    // The blur follows the window's rounded corners; a plain rectangle
+    // would blur the transparent corners outside the frame.
+    void applyBlur(QWindow *window)
+    {
+        if (!enable) {
+            KWindowEffects::enableBlurBehind(window, false);
+            return;
+        }
+        QPainterPath path;
+        path.addRoundedRect(QRectF(0, 0, window->width(), window->height()), blurRadius, blurRadius);
+        KWindowEffects::enableBlurBehind(window, true, QRegion(path.toFillPolygon().toPolygon()));
+    }
+
     bool eventFilter(QObject *object, QEvent *event) override
     {
         const bool created = event->type() == QEvent::PlatformSurface
             && static_cast<QPlatformSurfaceEvent *>(event)->surfaceEventType()
                 == QPlatformSurfaceEvent::SurfaceCreated;
+        if (event->type() == QEvent::Resize && blurRequested) {
+            auto *window = qobject_cast<QWindow *>(object);
+            if (window && window->isExposed()) {
+                applyBlur(window);
+            }
+        }
         if (created || event->type() == QEvent::Expose) {
             auto *window = qobject_cast<QWindow *>(object);
             if (window && window->isExposed()) {
                 if (blurRequested) {
-                    KWindowEffects::enableBlurBehind(window, enable);
+                    applyBlur(window);
                 }
                 if (created || !shadows.value(window)) {
                     applyShadow(window);
@@ -167,17 +190,31 @@ void set_window_shadow(int radius, bool enable)
     }
 }
 
-void enable_blur_behind(bool enable)
+void enable_blur_behind(bool enable, int radius)
 {
     applier()->enable = enable;
+    applier()->blurRadius = radius;
     applier()->blurRequested = true;
     for (QWindow *window : QGuiApplication::topLevelWindows()) {
         window->removeEventFilter(applier());
         window->installEventFilter(applier());
         if (window->isExposed()) {
-            KWindowEffects::enableBlurBehind(window, enable);
+            applier()->applyBlur(window);
         }
     }
+}
+
+bool blur_available()
+{
+    if (KWindowEffects::isEffectAvailable(KWindowEffects::BlurBehind)) {
+        return true;
+    }
+    // At startup the Wayland blur interface may not be announced yet, so
+    // also ask KWin whether its Blur effect is loaded.
+    QDBusInterface effects(QStringLiteral("org.kde.KWin"), QStringLiteral("/Effects"),
+                           QStringLiteral("org.kde.kwin.Effects"));
+    const QDBusReply<bool> loaded = effects.call(QStringLiteral("isEffectLoaded"), QStringLiteral("blur"));
+    return loaded.isValid() && loaded.value();
 }
 
 void use_alpha_buffer()

@@ -18,9 +18,9 @@ Window {
     // unless `translucent` is on.
     color: "transparent"
 
-    // Off while KWin's blur is not available on the owner's desktop: without
-    // blur the desktop would show through sharp.
-    readonly property bool translucent: false
+    // Only where KWin blurs behind the window: without blur the desktop
+    // would show through sharp. Checked once at startup.
+    readonly property bool translucent: Backend.windowBlurAvailable()
 
     // Playlists, liked albums and liked artists, newest first.
     readonly property var library: JSON.parse(Backend.libraryJson)
@@ -143,10 +143,11 @@ Window {
 
     Component.onCompleted: {
         if (translucent)
-            Backend.enableWindowBlur(true);
+            Backend.enableWindowBlur(true, windowRadius);
         Backend.windowShadow(26, !maximized);
     }
     onMaximizedChanged: Backend.windowShadow(26, !maximized)
+    onWindowRadiusChanged: if (translucent) Backend.enableWindowBlur(true, windowRadius)
 
     // Everything inside the rounded window shape.
     Item {
@@ -176,6 +177,7 @@ Window {
                 anchors.fill: parent
                 cornerRadius: window.windowRadius
                 style: window.backdropStyle
+                translucent: window.translucent
                 scroll: page.scrollY
                 colors: window.coverColors
                 animate: window.active
