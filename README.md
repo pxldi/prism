@@ -21,31 +21,54 @@ Home, albums, playlists, Liked Songs (sorted by the date you liked them),
 artists and search. The sidebar lists your playlists, liked albums and liked
 artists, newest first, with a filter for each kind. Back and forward work
 through the header arrows, the mouse side buttons and Alt+Left/Right.
+Changes made in other clients show up when you come back to the window.
 
 ![Album page while playing](docs/screenshots/album.webp)
 
-### Playback
+### Lyrics
 
-prism plays through libmpv: gapless, with album ReplayGain and every codec
-mpv knows. It has shuffle, repeat and a queue panel. Plays and "now playing"
-reach the server with `scrobble`, and the queue is saved with
-`savePlayQueue` while playing and on pause. At startup the saved queue comes
-back paused where you stopped, with your volume, shuffle and repeat.
+A mic button in the player opens the playing song's lyrics. Synced lines
+light up as they are sung and the page follows them; a click on a line jumps
+there. prism asks your server first and, for songs it has none for,
+[LRCLIB](https://lrclib.net), the way Feishin does. That lookup can be
+turned off in Settings.
 
-![Queue panel](docs/screenshots/queue.webp)
+![Synced lyrics](docs/screenshots/lyrics.webp)
 
-### Right-click menu
+### Playback and the queue
 
-Right-click any song, album, playlist or artist to play it, put it next or
-at the end of the queue, add it to a playlist, like it, or go to its artist
-or album.
+prism plays through libmpv: gapless, with ReplayGain and every codec mpv
+knows. The queue panel shows what comes next; drag songs to reorder them,
+remove them or clear the rest. Right-click any song, album, playlist or
+artist to play it next, add it to the queue or to a playlist, like it, or go
+to its artist or album. Plays and "now playing" reach the server with
+`scrobble`, and at startup the saved queue comes back paused where you
+stopped.
 
-![Right-click menu with the playlists](docs/screenshots/menu.webp)
+![Liked Songs with the queue panel](docs/screenshots/queue.webp)
+
+### Playlists
+
+Create a playlist from the sidebar or from any song or album, rename it by
+clicking its title, remove songs from it, or delete it. Covers the server
+redraws from the songs update by themselves.
+
+![A playlist](docs/screenshots/playlist.webp)
+
+### The look
+
+Panels of frosted glass over a mesh of the cover's colors. The player is
+liquid glass: what lies behind it is magnified and bent like through a thick
+lens, text behind it frosts over, and bright covers are dimmed so the
+controls stay readable. With KWin's Blur effect on, the window is
+translucent and the desktop shows through.
 
 ### Desktop integration
 
-MPRIS for media keys and the Plasma media widget, and a frameless window
-with its own controls and shadow.
+A login page on first start, with the login kept in the Secret Service
+keyring. Settings for ReplayGain, the output device, LRCLIB and
+translucency. MPRIS for media keys and the Plasma media widget, and a
+frameless window with its own controls and shadow.
 
 ## Stack
 
@@ -56,6 +79,7 @@ with its own controls and shadow.
 | Playback | libmpv through the `libmpv2` crate |
 | Server | Subsonic / OpenSubsonic REST API over `reqwest` (rustls) |
 | Login | Secret Service keyring (`keyring-core`, `zbus-secret-service-keyring-store`) |
+| Lyrics | the server's OpenSubsonic lyrics, then [LRCLIB](https://lrclib.net) |
 | Media keys | MPRIS over D-Bus (`mpris-server`) |
 | Window | KWindowSystem (KF6) for the window shadow |
 | Rendering | Qt RHI on Vulkan by default |
@@ -66,8 +90,8 @@ with its own controls and shadow.
 flowchart LR
     subgraph QML["QML (layout, animation, effects)"]
         Main["Main.qml<br/>pages, history, menu"]
-        Pages["AlbumPage · HomePage<br/>SearchPage · Sidebar<br/>PlayerBar · QueuePanel"]
-        Glass["GlassPanel + shaders<br/>mesh · glass · edge"]
+        Pages["AlbumPage · HomePage · SearchPage<br/>LyricsPage · SettingsPage · LoginPage<br/>Sidebar · PlayerBar · QueuePanel"]
+        Glass["GlassPanel + shaders<br/>mesh · glass · liquid · edge"]
     end
 
     subgraph Rust["Rust core"]
@@ -76,6 +100,7 @@ flowchart LR
         Player["player.rs<br/>libmpv"]
         Session["playback.rs<br/>scrobble + saved queue"]
         Covers["covers.rs + palette.rs<br/>cache, thumbnails, colors"]
+        Lyrics["lyrics.rs<br/>server, then LRCLIB"]
         Mpris["mpris.rs"]
         Creds["credentials.rs + state.rs"]
     end
@@ -87,6 +112,7 @@ flowchart LR
     Bridge --> Player --> Mpv[("libmpv")]
     Bridge --> Session --> Subsonic
     Bridge --> Covers --> Subsonic
+    Bridge --> Lyrics --> LRCLIB[("LRCLIB")]
     Bridge <--> Mpris <--> DBus[("D-Bus")]
     Bridge --> Creds --> Keyring[("Secret Service")]
 ```
@@ -107,10 +133,12 @@ are unit-tested: a play counts after half the song or 4 minutes, the queue is
 saved every 5 seconds while playing, and a song restored paused is not
 reported until it plays.
 
-The look comes from three pieces. A mesh gradient of the cover's colors is
-drawn by a shader with dithering. One shared blurred copy of the scene feeds
-every glass panel. Each panel draws an edge on top. Covers are rounded and
-scaled on disk once, so list rows stay cheap to create while scrolling.
+The look comes from a few shaders. A mesh gradient of the cover's colors is
+drawn with dithering. The scene is captured once per frame, and one blurred
+copy of it feeds every glass panel; the player's liquid glass reads the sharp
+and the blurred copy and bends them. Each panel draws an edge on top. Covers
+are rounded and scaled on disk once, so list rows stay cheap to create while
+scrolling.
 
 ## Building
 
@@ -123,17 +151,12 @@ sudo pacman -S --needed rust clang cmake ninja pkgconf \
 cargo build --release
 ```
 
-Log in once from a terminal. The server URL, username and password go to
-the Secret Service keyring, never to a file:
-
-```sh
-target/release/prism login
-target/release/prism check
-target/release/prism
-```
-
-`prism check` tests the login. `prism api <method> [key=value ...]` prints a
-read-only API call's answer, which helps when a server behaves differently.
+On first start prism asks for your server, username and password, checks
+them and keeps them in the Secret Service keyring, never in a file. The same
+works from a terminal with `prism login`; `prism check` tests the login,
+`prism lyrics <song id>` shows where a song's lyrics come from, and
+`prism api <method> [key=value ...]` prints a read-only API call's answer,
+which helps when a server behaves differently.
 
 To start prism from the launcher, install it for your user. `tools/install`
 builds the release, puts the binary in `~/.local/bin` and the desktop entry
@@ -147,9 +170,11 @@ tools/install --pin
 ## Development
 
 - `tools/shot out.png` starts prism in a nested headless KWin at a fixed
-  window size and saves a screenshot. Options like `START=home`, `SEARCH=…`
-  and `MENU=sub` are listed at the top of the script. The screenshots above
-  were taken with it.
+  window size and saves a screenshot. Options like `START=home`, `PLAY=1`,
+  `MENU=lyrics` or `ACCOUNT=demo` are listed at the top of the script. The
+  screenshots above were taken with it, as a sample user.
+- `PRISM_ACCOUNT=<name>` keeps a second login under its own keyring entry,
+  such as a sample user for screenshots.
 - Tests that play music set `PRISM_AO=null` (no sound),
   `PRISM_DRY_REPORTS=1` (nothing sent to the server) and `PRISM_STATE` (a
   state file of their own).
