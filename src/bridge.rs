@@ -64,6 +64,10 @@ pub mod qobject {
         #[qproperty(bool, test_playlist)]
         /// tools/shot: open the right-click menu before the shot.
         #[qproperty(QString, shot_menu)]
+        /// tools/shot: start with the queue panel open.
+        #[qproperty(bool, shot_queue)]
+        /// tools/shot: be playing in the shot.
+        #[qproperty(bool, shot_play)]
         #[qproperty(QString, start_search)]
         #[qproperty(i32, window_width)]
         #[qproperty(i32, window_height)]
@@ -252,6 +256,8 @@ pub struct BackendRust {
     test_menu: bool,
     test_playlist: bool,
     shot_menu: QString,
+    shot_queue: bool,
+    shot_play: bool,
     start_search: QString,
     window_width: i32,
     window_height: i32,
@@ -360,6 +366,8 @@ impl Default for BackendRust {
             test_menu: std::env::var_os("PRISM_TEST_MENU").is_some(),
             test_playlist: std::env::var_os("PRISM_TEST_PLAYLIST").is_some(),
             shot_menu: QString::from(&std::env::var("PRISM_MENU").unwrap_or_default()),
+            shot_queue: std::env::var_os("PRISM_QUEUE").is_some_and(|s| !s.is_empty()),
+            shot_play: std::env::var_os("PRISM_PLAY").is_some_and(|s| !s.is_empty()),
             start_search: QString::from(&std::env::var("PRISM_SEARCH").unwrap_or_default()),
             window_width: 1440,
             window_height: 900,
