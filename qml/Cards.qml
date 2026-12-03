@@ -10,6 +10,8 @@ Column {
     // [{ id, name, coverId, sub }]; `sub` is the line under the name.
     property var items: []
     property bool round: false
+    // What the cards are, for the right-click menu.
+    property string kind: "album"
     signal opened(string id)
 
     visible: items.length > 0
@@ -36,6 +38,10 @@ Column {
                 readonly property bool hovered: hover.hovered
                 HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.opened(card.modelData.id) }
+                TapHandler {
+                    acceptedButtons: Qt.RightButton
+                    onTapped: point => Menus.open(root.kind, card.modelData, card, point.position.x, point.position.y)
+                }
                 Rectangle {
                     anchors.fill: parent
                     radius: 12

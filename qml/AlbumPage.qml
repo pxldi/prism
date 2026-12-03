@@ -217,7 +217,17 @@ ListView {
                 hoverBackground: "transparent"
                 onClicked: Backend.togglePageStar()
             }
-            IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.more; iconSize: 26; width: 44; height: 44; hoverBackground: "transparent" }
+            IconButton {
+                id: moreButton
+                anchors.verticalCenter: parent.verticalCenter
+                icon: Icons.more
+                iconSize: 26
+                width: 44; height: 44
+                hoverBackground: "transparent"
+                onClicked: Menus.open(root.album.kind, { id: root.album.id, name: root.album.name,
+                                                         artistId: root.album.artistId },
+                                      moreButton, 0, moreButton.height)
+            }
         }
 
         // Artists: a "Popular" heading instead of column titles.
