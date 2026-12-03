@@ -34,6 +34,22 @@ QtObject {
         return m + ":" + (s < 10 ? "0" : "") + s;
     }
 
+    // data: URL of an icon path as SVG in one color. Built once per path
+    // and color: list rows ask for the same few icons over and over.
+    property var svgCache: ({})
+    function svgUrl(path, color) {
+        const key = path + "|" + color;
+        let url = svgCache[key];
+        if (url === undefined) {
+            url = "data:image/svg+xml;utf8," + encodeURIComponent(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill-rule="evenodd" fill="rgb('
+                + Math.round(color.r * 255) + ',' + Math.round(color.g * 255) + ',' + Math.round(color.b * 255)
+                + ')" fill-opacity="' + color.a.toFixed(3) + '" d="' + path + '"/></svg>');
+            svgCache[key] = url;
+        }
+        return url;
+    }
+
     // "Today", "Yesterday", "3 days ago", else the date.
     function relativeDate(iso) {
         if (!iso)

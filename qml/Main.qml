@@ -493,6 +493,28 @@ Window {
             (window.screen?.refreshRate ?? 0).toFixed(1))
     }
 
+    // PRISM_TEST_ROWS: time creating 100 track rows (album and liked kind),
+    // to find what makes a row expensive to scroll into view.
+    Component { id: rowBench; TrackRow { index: 0 } }
+    Timer {
+        interval: 300
+        running: Backend.testRows && !Backend.busy && page.opacity === 1
+        onTriggered: {
+            const tracks = window.album.tracks;
+            for (const wide of [false, true]) {
+                const made = [];
+                const t0 = Date.now();
+                for (let i = 0; i < 100; i++)
+                    made.push(rowBench.createObject(frame, { track: tracks[i % tracks.length], wide: wide,
+                        width: 900, y: -200, accent: Backend.accent }));
+                const t1 = Date.now();
+                console.log("rowbench wide", wide, ((t1 - t0) / 100).toFixed(3), "ms per row");
+                made.forEach(o => o.destroy());
+            }
+            Qt.quit();
+        }
+    }
+
     // During the play test: the position every frame for 1 s after the
     // seek, to see that the bar never shows the old time again.
     Timer { id: seekLog; interval: 1000 }

@@ -156,10 +156,14 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     width: 48; height: 48
 
-                    RoundImage {
+                    // Rounded on disk (covers.rs); a plain image is cheap per row.
+                    Image {
                         anchors.fill: parent
-                        radius: 6
                         source: entry.modelData.cover ?? ""
+                        sourceSize: Qt.size(96, 96)
+                        asynchronous: true
+                        smooth: true
+                        mipmap: true
                     }
                 }
 
