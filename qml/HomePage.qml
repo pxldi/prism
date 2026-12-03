@@ -12,6 +12,11 @@ Item {
     property int bottomInset: 0
     readonly property alias flickable: list
     signal open(string kind, string id)
+    // The back and forward arrows; Main keeps the history.
+    property bool canGoBack: false
+    property bool canGoForward: false
+    signal goBack
+    signal goForward
 
     readonly property var home: JSON.parse(Backend.homeJson)
     // As many cards as fit one row.
@@ -39,8 +44,17 @@ Item {
             width: list.width
             topPadding: root.topInset
 
+            NavArrows {
+                x: 24
+                canGoBack: root.canGoBack
+                canGoForward: root.canGoForward
+                onGoBack: root.goBack()
+                onGoForward: root.goForward()
+            }
+
             Text {
                 x: 32
+                topPadding: 16
                 bottomPadding: 18
                 text: root.greeting()
                 color: Theme.text

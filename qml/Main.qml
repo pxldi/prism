@@ -168,6 +168,10 @@ Window {
 
             AlbumPage {
                 id: page
+                canGoBack: window.historyIndex > 0
+                canGoForward: window.historyIndex < window.history.length - 1
+                onGoBack: window.back()
+                onGoForward: window.forward()
                 x: window.sidebarWidth + window.margin * 2
                 width: parent.width - x - (window.floating ? 0 : Theme.gap)
                        - (window.queueWidth + window.margin) * window.queueShown
@@ -200,6 +204,10 @@ Window {
 
             HomePage {
                 id: home
+                canGoBack: window.historyIndex > 0
+                canGoForward: window.historyIndex < window.history.length - 1
+                onGoBack: window.back()
+                onGoForward: window.forward()
                 x: page.x
                 width: page.width
                 height: window.height
@@ -213,6 +221,10 @@ Window {
 
             SearchPage {
                 id: search
+                canGoBack: window.historyIndex > 0
+                canGoForward: window.historyIndex < window.history.length - 1
+                onGoBack: window.back()
+                onGoForward: window.forward()
                 x: page.x
                 width: page.width
                 height: window.height
@@ -708,7 +720,7 @@ Window {
         function log() {
             console.log("historytest", window.view, window.album?.kind, window.album?.name,
                         "scroll", Math.round(window.scrollOf(window.view)),
-                        "at", window.historyIndex, "of", window.history.length);
+                        "at", window.historyIndex, "of", window.history.length, "arrows", page.canGoBack, page.canGoForward);
         }
         onTriggered: {
             switch (step++) {

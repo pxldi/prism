@@ -35,6 +35,12 @@ ListView {
 
     readonly property real scrollY: contentY - originY
     readonly property real maxScrollY: Math.max(0, contentHeight - height)
+    // The header's back and forward arrows; Main keeps the history.
+    property bool canGoBack: false
+    property bool canGoForward: false
+    signal goBack
+    signal goForward
+
     function scrollTo(y) {
         contentY = originY + Math.max(0, Math.min(maxScrollY, y));
     }
@@ -49,24 +55,13 @@ ListView {
         height: root.headerHeight + root.actionsHeight + 50
         readonly property bool coverReady: cover.ready
 
-        Row {
+        NavArrows {
             x: 24
             y: 20
-            spacing: 8
-            IconButton {
-                icon: Icons.back
-                iconSize: 22
-                color: Theme.text
-                background: Qt.rgba(0, 0, 0, 0.28)
-                hoverBackground: Qt.rgba(0, 0, 0, 0.45)
-            }
-            IconButton {
-                icon: Icons.forward
-                iconSize: 22
-                color: Theme.textDim
-                background: Qt.rgba(0, 0, 0, 0.28)
-                hoverBackground: Qt.rgba(0, 0, 0, 0.45)
-            }
+            canGoBack: root.canGoBack
+            canGoForward: root.canGoForward
+            onGoBack: root.goBack()
+            onGoForward: root.goForward()
         }
 
         Item {
