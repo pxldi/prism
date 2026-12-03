@@ -79,6 +79,11 @@ Window {
     // visit, and where to scroll once it is there.
     property var travel: null
     property real leftAt: 0
+    // An edit reloads the page on screen (a song removed from a playlist):
+    // it comes back at this scroll position instead of the top.
+    property real keepScroll: -1
+    // Opening this playlist starts renaming it (Rename from a menu).
+    property string renameOnOpen: ""
 
     function scrollOf(view) {
         return view === "home" ? home.flickable.contentY
@@ -261,6 +266,18 @@ Window {
                     window.leftAt = window.scrollOf(window.view);
             }
             function onAlbumJsonChanged() {
+                const keep = window.keepScroll;
+                window.keepScroll = -1;
+                if (keep >= 0 && window.album && window.samePlace(window.history[window.historyIndex],
+                        { view: "page", kind: window.album.kind, id: window.album.id })) {
+                    topBar.resetForNewPage();
+                    Qt.callLater(() => page.scrollTo(keep));
+                    return;
+                }
+                if (window.album?.id === window.renameOnOpen) {
+                    window.renameOnOpen = "";
+                    Qt.callLater(() => page.renaming = true);
+                }
                 const leftAt = window.leftAt;
                 window.view = "page";
                 page.opacity = 0;
@@ -554,6 +571,31 @@ Window {
         coverColors: window.coverColors
         library: window.library
         onOpenPage: (kind, id) => window.openPage(kind, id)
+        onPageEdited: window.keepScroll = page.scrollY
+        onRenamePlaylist: id => {
+            if (window.view === "page" && window.album?.id === id) {
+                page.renaming = true;
+            } else {
+                window.renameOnOpen = id;
+                window.openPage("playlist", id);
+            }
+        }
+        onDeletePlaylist: item => confirm.ask(qsTr("Delete %1?").arg(item.name),
+            qsTr("This deletes the playlist on your server. It cannot be undone."), qsTr("Delete"), () => {
+                if (window.view === "page" && window.album?.id === item.id)
+                    window.openHome();
+                Backend.deletePlaylist(item.id);
+            })
+    }
+    ConfirmDialog {
+        id: confirm
+        anchors.fill: parent
+        backdrop: scene
+        blurSource: sharedBlur
+        tintSource: window.panelTint
+        edge: window.edge
+        accent: Backend.accent
+        coverColors: window.coverColors
     }
     Connections {
         target: Menus
@@ -791,6 +833,40 @@ Window {
         }
     }
 
+    // PRISM_TEST_PLAYLIST: create a playlist from the album on screen, open
+    // it, remove its first song, rename it and delete it again. This writes
+    // to the real server and leaves nothing behind.
+    Timer {
+        id: playlistTest
+        property int step: 0
+        property string id
+        readonly property string name: "prism test (delete me)"
+        interval: 2500
+        repeat: true
+        running: Backend.testPlaylist && !Backend.busy && page.opacity === 1
+        function log(what) {
+            const mine = window.library.filter(i => i.kind === "playlist" && i.name.startsWith("prism test"));
+            console.log("playlisttest", what, "library:", JSON.stringify(mine.map(i => i.name)),
+                        "page:", window.album?.name, (window.album?.tracks ?? []).length, "notice:", Backend.notice);
+        }
+        onTriggered: {
+            switch (step++) {
+            case 0: log("start"); Backend.createPlaylist(name, "album", window.album.id); break;
+            case 1: {
+                log("created");
+                const p = window.library.find(i => i.kind === "playlist" && i.name === name);
+                id = p?.id ?? "";
+                window.openPage("playlist", id);
+                break;
+            }
+            case 2: log("opened"); window.keepScroll = page.scrollY; Backend.removeFromPlaylist(id, 0); break;
+            case 3: log("removed first"); Backend.renamePlaylist(id, "prism test renamed"); break;
+            case 4: log("renamed"); window.openHome(); Backend.deletePlaylist(id); break;
+            case 5: log("deleted"); Qt.quit(); break;
+            }
+        }
+    }
+
     // PRISM_TEST_SWITCH: dock the top bar by scrolling, open another page,
     // log the bar's dock value per frame. It must drop at once.
     Timer {
@@ -868,7 +944,15 @@ Window {
                 shotJump.start();
                 return;
             }
-            if (Backend.shotMenu !== "") {
+            if (Backend.shotMenu === "confirm") {
+                confirm.ask(qsTr("Delete %1?").arg(window.album.name),
+                            qsTr("This deletes the playlist on your server. It cannot be undone."), qsTr("Delete"), null);
+            } else if (Backend.shotMenu === "rename") {
+                page.renaming = true;
+            } else if (Backend.shotMenu === "playlist") {
+                Menus.open("playlist", { id: window.album.id, name: window.album.name, owner: window.album.owner },
+                           page, 560, 300);
+            } else if (Backend.shotMenu !== "") {
                 const t = window.album?.tracks?.[2];
                 if (Backend.shotMenu === "album")
                     Menus.open("album", { id: window.album.id, name: window.album.name, artistId: window.album.artistId },

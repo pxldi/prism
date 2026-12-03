@@ -80,6 +80,15 @@ Item {
             icon: Icons.library
             label: qsTr("Your Library")
         }
+        IconButton {
+            anchors.right: libraryHeader.right
+            anchors.rightMargin: 2
+            anchors.verticalCenter: libraryHeader.verticalCenter
+            width: 34; height: 34
+            icon: Icons.plus
+            iconSize: 20
+            onClicked: Backend.createPlaylist("", "", "")
+        }
 
         // Filter chips: one kind at a time; a second click shows all again.
         Row {

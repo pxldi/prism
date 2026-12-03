@@ -12,7 +12,8 @@
 #   EDGE=aurora      glass edge: plain, grain, prism, aurora or lens
 #   ALBUM=0          open the n-th newest album
 #   SEARCH=text      open the search with this query
-#   MENU=song        open the right-click menu on a track (or album, sub)
+#   MENU=song        open the right-click menu on a track (or album, sub,
+#                    playlist; rename and confirm with START=playlist)
 #   START=liked      open the liked songs instead (or START=playlist, artist, home)
 #   FROM=<px>        scroll here first, settle, then jump to SCROLL
 #   SETTLE=400       ms between scrolling and the shot (catch an animation midway)

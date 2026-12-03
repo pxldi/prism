@@ -24,6 +24,7 @@ fn main() {
         "qml/HomePage.qml",
         "qml/NavArrows.qml",
         "qml/ContextMenu.qml",
+        "qml/ConfirmDialog.qml",
         "qml/TopBar.qml",
         "qml/WindowButtons.qml",
         "qml/ResizeEdges.qml",
