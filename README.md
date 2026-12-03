@@ -15,27 +15,37 @@ server. It is developed against an Aurral server.
 
 ## Features
 
-- **Pages:** Home, albums, playlists, Liked Songs (sorted by the date you
-  liked them), artists and search. Back and forward work through the header
-  arrows, the mouse side buttons and Alt+Left/Right.
-- **Library sidebar:** playlists, liked albums and liked artists, newest
-  first, with filters for each kind.
-- **Playback** through libmpv: gapless, album ReplayGain, every codec mpv
-  plays. Shuffle, repeat, a queue panel, Play next and Add to queue.
-- **Right-click menu** on any song, album, playlist or artist: play, queue,
-  add to a playlist, like, go to the artist or album.
-- **Scrobbling:** plays and "now playing" reach the server with `scrobble`,
-  and the queue is saved with `savePlayQueue` while playing and on pause.
-- **Picks up where you stopped:** at startup the server's saved queue comes
-  back paused at its position, with your volume, shuffle and repeat.
-- **Desktop integration:** MPRIS for media keys and the Plasma media widget,
-  and a frameless window with its own controls and shadow.
+### Your library, laid out like Spotify
 
-| | |
-|---|---|
-| ![Album page](docs/screenshots/album.webp) | ![Right-click menu](docs/screenshots/menu.webp) |
-| ![Artist page](docs/screenshots/artist.webp) | ![Search](docs/screenshots/search.webp) |
-| ![Queue panel](docs/screenshots/queue.webp) | |
+Home, albums, playlists, Liked Songs (sorted by the date you liked them),
+artists and search. The sidebar lists your playlists, liked albums and liked
+artists, newest first, with a filter for each kind. Back and forward work
+through the header arrows, the mouse side buttons and Alt+Left/Right.
+
+![Album page while playing](docs/screenshots/album.webp)
+
+### Playback
+
+prism plays through libmpv: gapless, with album ReplayGain and every codec
+mpv knows. It has shuffle, repeat and a queue panel. Plays and "now playing"
+reach the server with `scrobble`, and the queue is saved with
+`savePlayQueue` while playing and on pause. At startup the saved queue comes
+back paused where you stopped, with your volume, shuffle and repeat.
+
+![Queue panel](docs/screenshots/queue.webp)
+
+### Right-click menu
+
+Right-click any song, album, playlist or artist to play it, put it next or
+at the end of the queue, add it to a playlist, like it, or go to its artist
+or album.
+
+![Right-click menu with the playlists](docs/screenshots/menu.webp)
+
+### Desktop integration
+
+MPRIS for media keys and the Plasma media widget, and a frameless window
+with its own controls and shadow.
 
 ## Stack
 
