@@ -216,6 +216,11 @@ Item {
                     id: tap
                     onTapped: root.itemClicked(entry.modelData.kind, entry.modelData.id)
                 }
+                TapHandler {
+                    acceptedButtons: Qt.RightButton
+                    onTapped: point => Menus.open(entry.modelData.kind, entry.modelData, entry,
+                                                  point.position.x, point.position.y)
+                }
             }
         }
 
@@ -238,6 +243,13 @@ Item {
         readonly property bool hovered: navHover.hovered
         HoverHandler { id: navHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: navItem.clicked() }
+        // Liked Songs has a menu too (play, queue).
+        TapHandler {
+            enabled: navItem.label === qsTr("Liked Songs")
+            acceptedButtons: Qt.RightButton
+            onTapped: point => Menus.open("liked", { id: "liked", name: navItem.label }, navItem,
+                                          point.position.x, point.position.y)
+        }
 
         Rectangle {
             anchors.fill: parent

@@ -240,8 +240,13 @@ Item {
     MouseArea {
         id: mouse
         anchors.fill: parent
-        acceptedButtons: Qt.LeftButton
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
         z: -1
-        onDoubleClicked: root.play()
+        onDoubleClicked: mouse => { if (mouse.button === Qt.LeftButton) root.play(); }
+        onClicked: mouse => {
+            if (mouse.button === Qt.RightButton)
+                Menus.open("song", { id: root.track.id, name: root.track.title, artistId: root.track.artistId,
+                                     albumId: root.track.albumId, starred: root.track.starred }, root, mouse.x, mouse.y);
+        }
     }
 }

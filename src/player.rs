@@ -142,6 +142,15 @@ impl Player {
         Ok(())
     }
 
+    /// Puts tracks into the playlist starting at `at`, in order; the track
+    /// playing keeps playing.
+    pub fn insert_at(&self, urls: &[String], at: usize) -> Result<(), String> {
+        for (i, url) in urls.iter().enumerate() {
+            self.cmd("loadfile", &[url, "insert-at", &(at + i).to_string()])?;
+        }
+        Ok(())
+    }
+
     /// "off", "all" (the queue) or "one" (the current track).
     pub fn set_repeat(&self, mode: &str) {
         let _ = self

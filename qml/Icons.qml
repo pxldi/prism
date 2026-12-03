@@ -25,6 +25,10 @@ QtObject {
     readonly property string restore: "M8.5 5h10.5v10.5h-2.5v-1.5h1V6.5H10v1H8.5zM5 8.5h10.5V19H5zm1.5 1.5v7.5H14V10z"
     readonly property string close: "M7.05 6 6 7.05 10.95 12 6 16.95 7.05 18 12 13.05 16.95 18 18 16.95 13.05 12 18 7.05 16.95 6 12 10.95z"
     readonly property string repeatOne: "M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2zm-4-2V9h-1l-2 1v1h1.5v4z"
+    readonly property string plus: "M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"
+    readonly property string person: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-3.3 0-8 1.7-8 5v1h16v-1c0-3.3-4.7-5-8-5z"
+    readonly property string disc: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 12.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7zm0-4.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"
+    readonly property string playNext: "M3 6h12v2H3zm0 5h8v2H3zm0 5h8v2H3zm11-5v8l7-4z"
     readonly property string queue: "M3 6h12v2H3zm0 5h12v2H3zm0 5h8v2H3zm14-5v8.2a2.5 2.5 0 1 0 2 2.45V13h3v-2z"
 
     function duration(seconds) {

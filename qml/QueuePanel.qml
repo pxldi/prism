@@ -115,6 +115,12 @@ GlassPanel {
         readonly property bool hovered: hover.hovered
         HoverHandler { id: hover; cursorShape: row.current ? Qt.ArrowCursor : Qt.PointingHandCursor }
         TapHandler { enabled: !row.current; onTapped: Backend.playQueueIndex(row.queueIndex) }
+        TapHandler {
+            acceptedButtons: Qt.RightButton
+            onTapped: point => Menus.open("song", { id: row.entry.id, name: row.entry.title, artistId: row.entry.artistId,
+                                                    albumId: row.entry.albumId, starred: row.entry.starred },
+                                          row, point.position.x, point.position.y)
+        }
 
         Rectangle {
             anchors.fill: parent

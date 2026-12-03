@@ -12,6 +12,7 @@
 #   EDGE=aurora      glass edge: plain, grain, prism, aurora or lens
 #   ALBUM=0          open the n-th newest album
 #   SEARCH=text      open the search with this query
+#   MENU=song        open the right-click menu on a track (or album, sub)
 #   START=liked      open the liked songs instead (or START=playlist, artist, home)
 #   FROM=<px>        scroll here first, settle, then jump to SCROLL
 #   SETTLE=400       ms between scrolling and the shot (catch an animation midway)
@@ -75,6 +76,7 @@ PRISM_BACKDROP="${STYLE:-mesh}" \
 PRISM_ALBUM="${ALBUM:-0}" \
 PRISM_START="${START:-}" \
 PRISM_SEARCH="${SEARCH:-}" \
+PRISM_MENU="${MENU:-}" \
 PRISM_LOOK="${LOOK:-floating}" \
 PRISM_EDGE="${EDGE:-aurora}" \
     timeout 30 "$root/target/debug/prism" || true

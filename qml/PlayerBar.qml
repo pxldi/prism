@@ -18,6 +18,14 @@ GlassPanel {
     signal toggleQueue
     // The playing track, or null before anything was played.
     readonly property var track: JSON.parse(Backend.nowJson)
+    // Right-click anywhere on the bar: the playing song's menu.
+    TapHandler {
+        enabled: root.track !== null
+        acceptedButtons: Qt.RightButton
+        onTapped: point => Menus.open("song", { id: root.track.id, name: root.track.title, artistId: root.track.artistId,
+                                                albumId: root.track.albumId, starred: root.track.starred },
+                                      root, point.position.x, point.position.y)
+    }
     readonly property bool playing: Backend.playing
     readonly property real length: Backend.duration > 0 ? Backend.duration : (track?.duration ?? 0)
     // While the progress bar is dragged it shows the drag, and the seek

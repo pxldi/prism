@@ -84,6 +84,11 @@ Item {
                         Behavior on color { ColorAnimation { duration: Theme.fast } }
                         HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.open(tile.modelData.kind, tile.modelData.id) }
+                        TapHandler {
+                            acceptedButtons: Qt.RightButton
+                            onTapped: point => Menus.open(tile.modelData.kind, tile.modelData, tile,
+                                                          point.position.x, point.position.y)
+                        }
                         Image {
                             id: tileArt
                             x: 8
@@ -124,6 +129,7 @@ Item {
             Cards {
                 x: 32; width: column.width - 64; topPadding: 36
                 title: qsTr("Your playlists")
+                kind: "playlist"
                 items: root.cards(root.library.filter(i => i.kind === "playlist"), i => i.by)
                 onOpened: id => root.open("playlist", id)
             }
@@ -142,6 +148,7 @@ Item {
             Cards {
                 x: 32; width: column.width - 64; topPadding: 36
                 title: qsTr("Artists you like")
+                kind: "artist"
                 round: true
                 items: root.cards(root.library.filter(i => i.kind === "artist"), i => qsTr("Artist"))
                 onOpened: id => root.open("artist", id)

@@ -60,6 +60,9 @@ pub mod qobject {
         #[qproperty(bool, test_rows)]
         #[qproperty(bool, test_queue)]
         #[qproperty(bool, test_switch)]
+        #[qproperty(bool, test_menu)]
+        /// tools/shot: open the right-click menu before the shot.
+        #[qproperty(QString, shot_menu)]
         #[qproperty(QString, start_search)]
         #[qproperty(i32, window_width)]
         #[qproperty(i32, window_height)]
@@ -87,6 +90,10 @@ pub mod qobject {
         /// Likes changed in this session, as a JSON object id -> bool. Rows
         /// prefer it over the `starred` flag they were loaded with.
         #[qproperty(QString, star_changes)]
+        /// A short message for the toast ("Added to queue"). `notice_count`
+        /// goes up with each one, so the same text twice shows twice.
+        #[qproperty(QString, notice)]
+        #[qproperty(i32, notice_count)]
         /// Goes up whenever a cover arrives, so bindings that asked
         /// `cover_url` for a missing cover ask again.
         #[qproperty(i32, covers_version)]
@@ -175,6 +182,24 @@ pub mod qobject {
         /// Likes the song, or unlikes it if it is liked.
         #[qinvokable]
         fn toggle_star(self: Pin<&mut Backend>, id: &QString);
+
+        /// Likes or unlikes a song, album or artist.
+        #[qinvokable]
+        fn set_star(self: Pin<&mut Backend>, kind: &QString, id: &QString, starred: bool);
+
+        /// Plays a song, an album, a playlist, an artist's top songs or
+        /// "liked" (the liked songs) as the new queue.
+        #[qinvokable]
+        fn play_item(self: Pin<&mut Backend>, kind: &QString, id: &QString);
+
+        /// Queues the same kinds of items: right after the song playing
+        /// (`next`), or after what was queued before them.
+        #[qinvokable]
+        fn queue_item(self: Pin<&mut Backend>, kind: &QString, id: &QString, next: bool);
+
+        /// Appends the item's songs to a playlist on the server.
+        #[qinvokable]
+        fn add_to_playlist(self: Pin<&mut Backend>, playlist_id: &QString, kind: &QString, id: &QString);
     }
 
     impl cxx_qt::Threading for Backend {}
@@ -205,6 +230,8 @@ pub struct BackendRust {
     test_rows: bool,
     test_queue: bool,
     test_switch: bool,
+    test_menu: bool,
+    shot_menu: QString,
     start_search: QString,
     window_width: i32,
     window_height: i32,
@@ -231,7 +258,12 @@ pub struct BackendRust {
     /// indices that do not match the new queue yet; only this one counts.
     reorder_target: Option<i64>,
     queue_index: i32,
+    /// Songs queued by hand that wait right after the current one; "Add to
+    /// queue" goes behind them, like Spotify's "Next in queue".
+    queued_ahead: usize,
     star_changes: QString,
+    notice: QString,
+    notice_count: i32,
     covers_version: i32,
     page_cover: QString,
     /// Covers being fetched, so a row asking twice does not fetch twice.
@@ -304,6 +336,8 @@ impl Default for BackendRust {
             test_rows: std::env::var_os("PRISM_TEST_ROWS").is_some(),
             test_queue: std::env::var_os("PRISM_TEST_QUEUE").is_some(),
             test_switch: std::env::var_os("PRISM_TEST_SWITCH").is_some(),
+            test_menu: std::env::var_os("PRISM_TEST_MENU").is_some(),
+            shot_menu: QString::from(&std::env::var("PRISM_MENU").unwrap_or_default()),
             start_search: QString::from(&std::env::var("PRISM_SEARCH").unwrap_or_default()),
             window_width: 1440,
             window_height: 900,
@@ -333,7 +367,10 @@ impl Default for BackendRust {
             order: Vec::new(),
             reorder_target: None,
             queue_index: -1,
+            queued_ahead: 0,
             star_changes: QString::from("{}"),
+            notice: QString::default(),
+            notice_count: 0,
             covers_version: 0,
             page_cover: QString::default(),
             covers_pending: std::collections::HashSet::new(),
@@ -630,6 +667,7 @@ impl qobject::Backend {
         // mpv passes other indices on the way to `first`; only `first`
         // is the song that plays.
         rust.reorder_target = Some(first as i64);
+        rust.queued_ahead = 0;
         rust.pending_seek = resume.filter(|p| *p > 0.5);
         if resume.is_some() {
             rust.paused = true;
@@ -683,19 +721,7 @@ impl qobject::Backend {
                     .as_ref()
                     .and_then(|c| saved.entry.iter().position(|s| &s.id == c))
                     .unwrap_or(0);
-                let queue = saved
-                    .entry
-                    .into_iter()
-                    .map(|song| QueueEntry {
-                        album_id: song.album_id.clone().unwrap_or_default(),
-                        album_name: song.album.clone(),
-                        cover: song
-                            .cover_art
-                            .as_deref()
-                            .map(|c| covers::file_url(&covers::path(c, 128))),
-                        song,
-                    })
-                    .collect();
+                let queue = saved.entry.into_iter().map(entry_for).collect();
                 let source = state::load().source;
                 this.play_entries(queue, index as i32, source, Some(saved.position as f64 / 1000.0));
             })
@@ -711,6 +737,8 @@ impl qobject::Backend {
                 json!({
                     "id": e.song.id, "title": e.song.title, "artist": e.song.artist,
                     "coverId": e.song.cover_art, "duration": e.song.duration,
+                    "artistId": e.song.artist_id, "albumId": e.album_id,
+                    "starred": e.song.starred.is_some(),
                 })
             })
             .collect();
@@ -756,6 +784,7 @@ impl qobject::Backend {
         rust.queue = queue;
         rust.order = order;
         rust.reorder_target = Some(target as i64);
+        rust.queued_ahead = 0;
         self.as_mut().set_queue_index(target as i32);
         self.as_mut().publish_queue();
     }
@@ -991,8 +1020,7 @@ impl qobject::Backend {
         });
     }
 
-    fn toggle_page_star(mut self: Pin<&mut Self>) {
-        let Some(client) = self.client.clone() else { return };
+    fn toggle_page_star(self: Pin<&mut Self>) {
         let page: serde_json::Value = serde_json::from_str(&self.album_json.to_string()).unwrap_or_default();
         let kind = page["kind"].as_str().unwrap_or_default().to_string();
         let id = page["id"].as_str().unwrap_or_default().to_string();
@@ -1000,7 +1028,13 @@ impl qobject::Backend {
             return;
         }
         let starred = !self.stars.get(&id).copied().unwrap_or(page["starred"] == true);
-        // stars holds the page's state from now on, shown at once.
+        self.star_kind(kind, id, starred);
+    }
+
+    /// Likes an album or artist. `stars` holds its state from now on, shown
+    /// at once and undone if the server refuses.
+    fn star_kind(mut self: Pin<&mut Self>, kind: String, id: String, starred: bool) {
+        let Some(client) = self.client.clone() else { return };
         self.as_mut().apply_star(&id, starred);
         if std::env::var_os("PRISM_DRY_REPORTS").is_some() {
             eprintln!("prism: report SetStarred {{ {kind}: {id:?}, starred: {starred} }}");
@@ -1020,6 +1054,147 @@ impl qobject::Backend {
             })
             .ok();
         });
+    }
+
+    fn set_star(self: Pin<&mut Self>, kind: &QString, id: &QString, starred: bool) {
+        let (kind, id) = (kind.to_string(), id.to_string());
+        match kind.as_str() {
+            "song" if self.is_starred(&id) != starred => self.toggle_star(&QString::from(&id)),
+            "album" | "artist" => self.star_kind(kind, id, starred),
+            _ => {}
+        }
+    }
+
+    fn play_item(self: Pin<&mut Self>, kind: &QString, id: &QString) {
+        let (kind, id) = (kind.to_string(), id.to_string());
+        self.with_entries(kind.clone(), id.clone(), move |this, entries| {
+            let source = if kind == "liked" { LIKED.to_string() } else { id };
+            this.play_entries(entries, 0, source, None);
+        });
+    }
+
+    fn queue_item(self: Pin<&mut Self>, kind: &QString, id: &QString, next: bool) {
+        self.with_entries(kind.to_string(), id.to_string(), move |this, entries| {
+            this.enqueue(entries, next);
+        });
+    }
+
+    fn add_to_playlist(self: Pin<&mut Self>, playlist_id: &QString, kind: &QString, id: &QString) {
+        let Some(client) = self.client.clone() else { return };
+        let (playlist_id, kind, id) = (playlist_id.to_string(), kind.to_string(), id.to_string());
+        let name = serde_json::from_str::<serde_json::Value>(&self.library_json.to_string())
+            .ok()
+            .and_then(|v| {
+                v.as_array()?
+                    .iter()
+                    .find(|i| i["id"] == playlist_id.as_str())
+                    .and_then(|i| i["name"].as_str().map(str::to_string))
+            })
+            .unwrap_or_else(|| "the playlist".into());
+        let dry = std::env::var_os("PRISM_DRY_REPORTS").is_some();
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let result = fetch_entries(&client, &kind, &id).and_then(|entries| {
+                let ids: Vec<String> = entries.iter().map(|e| e.song.id.clone()).collect();
+                if dry {
+                    eprintln!(
+                        "prism: report AddToPlaylist {{ playlist: {playlist_id:?}, songs: {} }}",
+                        ids.len()
+                    );
+                    Ok(ids.len())
+                } else {
+                    client.add_to_playlist(&playlist_id, &ids).map(|_| ids.len())
+                }
+            });
+            qt.queue(move |mut this| match result {
+                Ok(n) => {
+                    let what = if n == 1 {
+                        "1 song".to_string()
+                    } else {
+                        format!("{n} songs")
+                    };
+                    this.as_mut().notify(&format!("Added {what} to {name}"));
+                    // The playlist was just edited, so it moves up in the
+                    // library; a page showing it gets the new songs.
+                    this.as_mut().reload_library();
+                    let showing = this.shown.as_ref().is_some_and(|s| s.id == playlist_id);
+                    if showing && !dry {
+                        this.open_playlist(&QString::from(&playlist_id));
+                    }
+                }
+                Err(e) => this.as_mut().notify(&format!("Could not add to {name}: {e}")),
+            })
+            .ok();
+        });
+    }
+
+    /// Fetches an item's songs off the GUI thread, then hands them to `then`
+    /// on it.
+    fn with_entries(
+        self: Pin<&mut Self>,
+        kind: String,
+        id: String,
+        then: impl FnOnce(Pin<&mut Self>, Vec<QueueEntry>) + Send + 'static,
+    ) {
+        let Some(client) = self.client.clone() else { return };
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let result = fetch_entries(&client, &kind, &id);
+            qt.queue(move |mut this| match result {
+                Ok(entries) if !entries.is_empty() => then(this, entries),
+                Ok(_) => this.as_mut().notify("Nothing to play there"),
+                Err(e) => this.as_mut().notify(&e),
+            })
+            .ok();
+        });
+    }
+
+    /// Puts songs into the queue after the one playing. With nothing
+    /// playing they become the queue.
+    fn enqueue(mut self: Pin<&mut Self>, entries: Vec<QueueEntry>, next: bool) {
+        let Some(cur) = usize::try_from(self.queue_index).ok().filter(|i| *i < self.queue.len()) else {
+            self.play_entries(entries, 0, String::new(), None);
+            return;
+        };
+        let Some(client) = self.client.clone() else { return };
+        let n = entries.len();
+        let at = if next {
+            cur + 1
+        } else {
+            cur + 1 + self.queued_ahead.min(self.queue.len() - cur - 1)
+        };
+        let urls: Vec<String> = entries.iter().map(|e| client.stream_url(&e.song.id)).collect();
+        if let Some(player) = self.player.as_ref()
+            && let Err(e) = player.insert_at(&urls, at)
+        {
+            self.as_mut().notify(&format!("Could not queue: {e}"));
+            return;
+        }
+        let mut rust = self.as_mut().rust_mut();
+        let base = rust.natural.len();
+        rust.natural.extend(entries.iter().cloned());
+        rust.order.splice(at..at, base..base + n);
+        rust.queue.splice(at..at, entries);
+        rust.queued_ahead += n;
+        let ids = rust.queue.iter().map(|e| e.song.id.clone()).collect();
+        rust.session.reorder(ids, cur);
+        self.as_mut().publish_queue();
+        let what = if n == 1 {
+            "1 song".to_string()
+        } else {
+            format!("{n} songs")
+        };
+        self.as_mut().notify(&if next {
+            format!("Playing {what} next")
+        } else {
+            format!("Added {what} to the queue")
+        });
+    }
+
+    fn notify(mut self: Pin<&mut Self>, text: &str) {
+        self.as_mut().set_notice(QString::from(text));
+        let count = self.notice_count + 1;
+        self.as_mut().set_notice_count(count);
     }
 
     /// Reloads the sidebar library, without changing the page on screen.
@@ -1118,6 +1293,10 @@ impl qobject::Backend {
                     }
                     self.as_mut().rust_mut().reorder_target = None;
                 }
+                // Moving forward plays hand-queued songs first.
+                let step = usize::try_from(i as i32 - self.queue_index).unwrap_or(0);
+                let ahead = self.queued_ahead.saturating_sub(step);
+                self.as_mut().rust_mut().queued_ahead = ahead;
                 let reports = self.as_mut().rust_mut().session.on_index(i, Session::now());
                 let now = self.now_json_for(i);
                 let has_track = now != "null";
@@ -1347,6 +1526,37 @@ fn load_album(client: &Client, id: &str) -> Result<(String, palette::Palette, Sh
             entries,
         },
     ))
+}
+
+/// A song as a queue entry, with the small cover MPRIS shows.
+fn entry_for(song: Song) -> QueueEntry {
+    QueueEntry {
+        album_id: song.album_id.clone().unwrap_or_default(),
+        album_name: song.album.clone(),
+        cover: song
+            .cover_art
+            .as_deref()
+            .map(|c| covers::file_url(&covers::path(c, 128))),
+        song,
+    }
+}
+
+/// The songs behind a menu item: a song, an album, a playlist, an artist's
+/// top songs, or the liked songs newest first.
+fn fetch_entries(client: &Client, kind: &str, id: &str) -> Result<Vec<QueueEntry>, String> {
+    let songs = match kind {
+        "song" => vec![client.song(id)?],
+        "album" => client.album(id)?.song,
+        "playlist" => client.playlist(id)?.entry,
+        "artist" => client.top_songs(&client.artist(id)?.name, 10)?,
+        "liked" => {
+            let mut songs = client.starred_songs()?;
+            songs.sort_by(|a, b| b.starred.cmp(&a.starred));
+            songs
+        }
+        _ => return Err(format!("cannot play a {kind}")),
+    };
+    Ok(songs.into_iter().map(entry_for).collect())
 }
 
 /// The id the liked-songs page goes by, in `queue_source` and the page JSON.

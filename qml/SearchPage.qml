@@ -183,6 +183,7 @@ Item {
             Cards {
                 x: 32; width: column.width - 64; topPadding: 28
                 title: qsTr("Artists")
+                kind: "artist"
                 round: true
                 items: (root.found?.artists ?? []).map(a => ({ id: a.id, name: a.name, coverId: a.coverId, sub: qsTr("Artist") }))
                 onOpened: id => root.openArtist(id)
@@ -197,6 +198,7 @@ Item {
             Cards {
                 x: 32; width: column.width - 64; topPadding: 28
                 title: qsTr("Playlists")
+                kind: "playlist"
                 items: root.playlists.map(p => ({ id: p.id, name: p.name, coverId: p.coverId, sub: p.by }))
                 onOpened: id => root.openPlaylist(id)
             }

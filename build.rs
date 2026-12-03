@@ -23,6 +23,7 @@ fn main() {
         "qml/SearchPage.qml",
         "qml/HomePage.qml",
         "qml/NavArrows.qml",
+        "qml/ContextMenu.qml",
         "qml/TopBar.qml",
         "qml/WindowButtons.qml",
         "qml/ResizeEdges.qml",
@@ -46,7 +47,8 @@ fn main() {
         QmlModule::new("dev.pxldi.prism")
             .qml_files(qml)
             .qml_file(QmlFile::from("qml/Theme.qml").singleton(true))
-            .qml_file(QmlFile::from("qml/Icons.qml").singleton(true)),
+            .qml_file(QmlFile::from("qml/Icons.qml").singleton(true))
+            .qml_file(QmlFile::from("qml/Menus.qml").singleton(true)),
     )
     .files(["src/bridge.rs"])
     .qt_module("Gui")

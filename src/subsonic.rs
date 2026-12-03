@@ -400,6 +400,19 @@ impl Client {
             .map(|_| ())
     }
 
+    pub fn song(&self, id: &str) -> Result<Song, String> {
+        let v = self.call("getSong", &[("id", id)])?;
+        let song = v.get("song").cloned().ok_or("getSong: no song")?;
+        serde_json::from_value(song).map_err(|e| format!("getSong: {e}"))
+    }
+
+    /// Appends songs to the end of a playlist.
+    pub fn add_to_playlist(&self, playlist_id: &str, song_ids: &[String]) -> Result<(), String> {
+        let mut params: Vec<(&str, &str)> = vec![("playlistId", playlist_id)];
+        params.extend(song_ids.iter().map(|id| ("songIdToAdd", id.as_str())));
+        self.call("updatePlaylist", &params).map(|_| ())
+    }
+
     /// URL mpv streams a song from. It carries the auth parameters, so it
     /// goes to mpv only, never to QML or a log. `format=raw` asks for the
     /// original file instead of a transcode.

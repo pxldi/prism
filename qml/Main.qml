@@ -541,6 +541,60 @@ Window {
             showMaximized();
     }
 
+    // The right-click menu, over everything. Its glass samples the scene
+    // like the panels do.
+    ContextMenu {
+        id: menu
+        anchors.fill: parent
+        backdrop: scene
+        blurSource: sharedBlur
+        tintSource: window.panelTint
+        edge: window.edge
+        accent: Backend.accent
+        coverColors: window.coverColors
+        library: window.library
+        onOpenPage: (kind, id) => window.openPage(kind, id)
+    }
+    Connections {
+        target: Menus
+        function onRequested(kind, item, at) { menu.show(kind, item, at); }
+    }
+
+    // A short confirmation above the player ("Added to queue").
+    Rectangle {
+        id: toast
+        property string message
+        function show(text) {
+            message = text;
+            toastTimer.restart();
+        }
+        readonly property bool shown: toastTimer.running
+        width: toastText.implicitWidth + 36
+        height: 40
+        radius: 20
+        x: page.x + (page.width - window.margin - width) / 2
+        y: window.height - window.playerHeight - window.playerBottom - height - 14 + (shown ? 0 : 8)
+        color: "#f5f6fa"
+        opacity: shown ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+        Behavior on y { NumberAnimation { duration: Theme.fast; easing.type: Easing.OutQuad } }
+        Text {
+            id: toastText
+            anchors.centerIn: parent
+            text: toast.message
+            color: "#15161c"
+            font.family: Theme.font
+            font.pixelSize: 14
+            font.weight: Font.DemiBold
+        }
+        Timer { id: toastTimer; interval: 2600 }
+        Connections {
+            target: Backend
+            function onNoticeCountChanged() { toast.show(Backend.notice); }
+        }
+    }
+
     Shortcut {
         sequence: "Space"
         onActivated: Backend.togglePause()
@@ -709,6 +763,34 @@ Window {
         }
     }
 
+    // PRISM_TEST_MENU: play an album, then use the menu's actions and log
+    // the queue after each (reports are dry in tests).
+    Timer {
+        id: menuTest
+        property int step: 0
+        interval: 1200
+        repeat: true
+        running: Backend.testMenu && !Backend.busy && page.opacity === 1
+        function log(what) {
+            const q = JSON.parse(Backend.queueJson);
+            console.log("menutest", what, "now", JSON.parse(Backend.nowJson)?.title, "index", Backend.queueIndex, "queue",
+                        q.slice(Backend.queueIndex, Backend.queueIndex + 6).map(e => e.title).join(" | "));
+        }
+        onTriggered: {
+            const tracks = window.album.tracks;
+            switch (step++) {
+            case 0: Backend.playAlbum(0); break;
+            case 1: log("playing"); Backend.queueItem("song", tracks[5].id, false); break;
+            case 2: log("queued 6th"); Backend.queueItem("song", tracks[7].id, true); break;
+            case 3: log("8th next"); Backend.queueItem("song", tracks[3].id, false); break;
+            case 4: log("queued 4th"); Backend.next(); break;
+            case 5: log("after next"); Backend.addToPlaylist(JSON.parse(Backend.libraryJson).find(i => i.kind === "playlist").id,
+                                                             "album", window.album.id); break;
+            case 6: console.log("menutest notice", Backend.notice); Qt.quit(); break;
+            }
+        }
+    }
+
     // PRISM_TEST_SWITCH: dock the top bar by scrolling, open another page,
     // log the bar's dock value per frame. It must drop at once.
     Timer {
@@ -785,6 +867,17 @@ Window {
                 page.scrollTo(Backend.shotScrollFrom);
                 shotJump.start();
                 return;
+            }
+            if (Backend.shotMenu !== "") {
+                const t = window.album?.tracks?.[2];
+                if (Backend.shotMenu === "album")
+                    Menus.open("album", { id: window.album.id, name: window.album.name, artistId: window.album.artistId },
+                               page, 560, 300);
+                else
+                    Menus.open("song", { id: t.id, name: t.title, artistId: t.artistId, albumId: window.album.id,
+                                         starred: t.starred }, page, 520, 470);
+                if (Backend.shotMenu === "sub")
+                    Qt.callLater(() => { menu.subOpen = true; menu.subY = 470 + 4 * 38 + 9; });
             }
             if (Backend.shotScroll > 0 && window.view === "home")
                 home.flickable.contentY = Math.min(Backend.shotScroll, home.flickable.contentHeight - home.flickable.height);
