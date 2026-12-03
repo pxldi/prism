@@ -15,6 +15,11 @@ Item {
     signal openArtist(string id)
     signal openAlbum(string id)
     signal openPlaylist(string id)
+    // The back and forward arrows; Main keeps the history.
+    property bool canGoBack: false
+    property bool canGoForward: false
+    signal goBack
+    signal goForward
 
     function setQuery(text) {
         field.text = text;
@@ -35,12 +40,22 @@ Item {
         : library.filter(i => i.kind === "playlist" && i.name.toLowerCase().includes(query.toLowerCase()))
     readonly property string nowId: JSON.parse(Backend.nowJson)?.id ?? ""
 
+    NavArrows {
+        id: arrows
+        x: 24
+        anchors.verticalCenter: box.verticalCenter
+        canGoBack: root.canGoBack
+        canGoForward: root.canGoForward
+        onGoBack: root.goBack()
+        onGoForward: root.goForward()
+    }
+
     // The field.
     Rectangle {
         id: box
-        x: 32
+        x: arrows.x + arrows.width + 16
         y: root.topInset
-        width: Math.min(560, root.width - 64)
+        width: Math.min(560, root.width - x - 32)
         height: 48
         radius: 24
         color: Qt.rgba(1, 1, 1, field.activeFocus ? 0.14 : 0.09)

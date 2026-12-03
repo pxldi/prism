@@ -1,8 +1,10 @@
 import QtQuick
 import dev.pxldi.prism
 
-// Navigation on top, the library below: playlists, liked albums and liked
-// artists, newest first, filterable by kind.
+// One glass panel: navigation on top, a divider, then the library
+// (playlists, liked albums and liked artists, newest first, filterable by
+// kind). One panel instead of two keeps the column to one edge, like the
+// main area.
 Item {
     id: root
 
@@ -27,7 +29,6 @@ Item {
     signal itemClicked(string kind, string id)
 
     GlassPanel {
-        id: nav
         backdrop: root.backdrop
         tintSource: root.tintSource
         blurSource: root.blurSource
@@ -35,12 +36,12 @@ Item {
         edge: root.edge
         accent: root.accent
         coverColors: root.coverColors
-        width: parent.width
-        height: 160
+        anchors.fill: parent
 
         Column {
-            anchors.fill: parent
-            anchors.margins: 12
+            id: nav
+            x: 12; y: 12
+            width: parent.width - 24
             spacing: 4
 
             Repeater {
@@ -59,24 +60,22 @@ Item {
                 }
             }
         }
-    }
 
-    GlassPanel {
-        backdrop: root.backdrop
-        tintSource: root.tintSource
-        blurSource: root.blurSource
-        radius: root.radius
-        edge: root.edge
-        accent: root.accent
-        coverColors: root.coverColors
-        anchors.top: nav.bottom
-        anchors.topMargin: Theme.gap
-        anchors.bottom: parent.bottom
-        width: parent.width
+        Rectangle {
+            id: divider
+            anchors.top: nav.bottom
+            anchors.topMargin: 12
+            x: 20
+            width: parent.width - 40
+            height: 1
+            color: Qt.rgba(1, 1, 1, 0.1)
+        }
 
         NavItem {
             id: libraryHeader
-            x: 12; y: 10
+            anchors.top: divider.bottom
+            anchors.topMargin: 10
+            x: 12
             width: parent.width - 24
             icon: Icons.library
             label: qsTr("Your Library")

@@ -22,6 +22,7 @@ fn main() {
         "qml/Cards.qml",
         "qml/SearchPage.qml",
         "qml/HomePage.qml",
+        "qml/NavArrows.qml",
         "qml/TopBar.qml",
         "qml/WindowButtons.qml",
         "qml/ResizeEdges.qml",
