@@ -145,10 +145,12 @@ impl Player {
         let _ = self.cmd("seek", &[&format!("{seconds:.3}"), "absolute"]);
     }
 
-    /// 0.0 to 1.0, applied on a cubic curve so the slider feels even.
+    /// 0.0 to 1.0, passed on linearly: mpv already applies a cubic curve to
+    /// its `volume` (measured: 50 gives -18 dB, 25 gives -36 dB), which is
+    /// close to how loudness is heard. A second curve here made half the
+    /// slider -54 dB.
     pub fn set_volume(&self, volume: f64) {
-        let v = volume.clamp(0.0, 1.0).powi(3) * 100.0;
-        let _ = self.mpv.set_property("volume", v);
+        let _ = self.mpv.set_property("volume", volume.clamp(0.0, 1.0) * 100.0);
     }
 
     fn cmd(&self, name: &str, args: &[&str]) -> Result<(), String> {
