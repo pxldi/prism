@@ -67,6 +67,8 @@ pub mod qobject {
         #[qproperty(bool, test_menu)]
         #[qproperty(bool, test_playlist)]
         #[qproperty(bool, test_sync)]
+        /// PRISM_TEST_ARTIST: artist ids to open in turn, comma-separated.
+        #[qproperty(QString, test_artists)]
         /// tools/shot: open the right-click menu before the shot.
         #[qproperty(QString, shot_menu)]
         /// tools/shot: start with the queue panel open.
@@ -338,6 +340,7 @@ pub struct BackendRust {
     test_menu: bool,
     test_playlist: bool,
     test_sync: bool,
+    test_artists: QString,
     shot_menu: QString,
     shot_queue: bool,
     shot_play: bool,
@@ -460,6 +463,7 @@ impl Default for BackendRust {
             test_menu: std::env::var_os("PRISM_TEST_MENU").is_some(),
             test_playlist: std::env::var_os("PRISM_TEST_PLAYLIST").is_some(),
             test_sync: std::env::var_os("PRISM_TEST_SYNC").is_some(),
+            test_artists: QString::from(&std::env::var("PRISM_TEST_ARTIST").unwrap_or_default()),
             shot_menu: QString::from(&std::env::var("PRISM_MENU").unwrap_or_default()),
             shot_queue: std::env::var_os("PRISM_QUEUE").is_some_and(|s| !s.is_empty()),
             shot_play: std::env::var_os("PRISM_PLAY").is_some_and(|s| !s.is_empty()),
@@ -684,12 +688,24 @@ impl qobject::Backend {
             qt.queue(move |mut this| {
                 match result {
                     Ok((json, pal, shown)) => {
+                        // An artist whose picture is not cached yet keeps the
+                        // current colors until the picture is there.
+                        let later = match &page {
+                            Page::Artist(_) => shown.cover_id.clone().filter(|c| !covers::path(c, 128).exists()),
+                            _ => None,
+                        };
+                        let page_id = shown.id.clone();
                         this.as_mut().rust_mut().shown = Some(shown);
                         this.as_mut().show_page_cover();
-                        this.as_mut().set_accent(rgb(pal.accent));
-                        this.as_mut().set_tint(rgb(pal.tint));
-                        this.as_mut().set_colors_json(QString::from(&colors_json(&pal)));
+                        if later.is_none() {
+                            this.as_mut().set_accent(rgb(pal.accent));
+                            this.as_mut().set_tint(rgb(pal.tint));
+                            this.as_mut().set_colors_json(QString::from(&colors_json(&pal)));
+                        }
                         this.as_mut().set_album_json(QString::from(&json));
+                        if let Some(cover) = later {
+                            this.as_mut().apply_palette_later(page_id, cover);
+                        }
                     }
                     Err(e) => this.as_mut().set_status(QString::from(&e)),
                 }
@@ -1071,6 +1087,24 @@ impl qobject::Backend {
 
     /// Shows the page's cover: the 1000 px one if cached, else the small one
     /// at once and the big one when it has been fetched.
+    /// Fetches a page's cover in the background and applies its colors, if
+    /// the page is still the one on screen by then.
+    fn apply_palette_later(self: Pin<&mut Self>, page: String, cover: String) {
+        let Some(client) = self.client.clone() else { return };
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let pal = cover_palette(&client, &cover);
+            qt.queue(move |mut this| {
+                if this.shown.as_ref().is_some_and(|s| s.id == page) {
+                    this.as_mut().set_accent(rgb(pal.accent));
+                    this.as_mut().set_tint(rgb(pal.tint));
+                    this.as_mut().set_colors_json(QString::from(&colors_json(&pal)));
+                }
+            })
+            .ok();
+        });
+    }
+
     fn show_page_cover(mut self: Pin<&mut Self>) {
         let Some(shown) = self.shown.as_ref() else { return };
         let page = shown.id.clone();
@@ -2187,14 +2221,31 @@ fn load_playlist(client: &Client, id: &str) -> Result<(String, palette::Palette,
 }
 
 fn load_artist(client: &Client, id: &str) -> Result<(String, palette::Palette, Shown), String> {
+    let t0 = std::time::Instant::now();
     let artist = client.artist(id)?;
+    let t1 = t0.elapsed();
     let top = client.top_songs(&artist.name, 10).unwrap_or_default();
+    let t2 = t0.elapsed();
     let bio = client.artist_bio(id);
+    let t3 = t0.elapsed();
+    // Artist pictures may come from outside the library, and the server can
+    // take seconds to fetch one the first time. The page does not wait: an
+    // uncached picture's colors are applied once it arrives (open_page).
     let pal = artist
         .cover_art
         .as_deref()
+        .filter(|c| covers::path(c, 128).exists())
         .map(|c| cover_palette(client, c))
         .unwrap_or_default();
+    if std::env::var_os("PRISM_TIMING").is_some() {
+        eprintln!(
+            "prism: artist {} ms getArtist, {} ms getTopSongs, {} ms getArtistInfo2, {} ms palette",
+            t1.as_millis(),
+            (t2 - t1).as_millis(),
+            (t3 - t2).as_millis(),
+            (t0.elapsed() - t3).as_millis()
+        );
+    }
 
     // Newest first; albums before singles and EPs.
     let mut albums = artist.album.clone();

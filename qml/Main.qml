@@ -974,6 +974,38 @@ Window {
         }
     }
 
+    // PRISM_TEST_ARTIST: open each artist and log how long until its data
+    // arrives and until the next frame is drawn.
+    Timer {
+        id: artistTest
+        property int step: 0
+        property real t0: 0
+        property bool waiting: false
+        readonly property var ids: Backend.testArtists.split(",").filter(x => x)
+        interval: 2500
+        repeat: true
+        running: ids.length > 0 && !Backend.busy && page.opacity === 1 && !waiting
+        onTriggered: {
+            if (step >= ids.length) { Qt.quit(); return; }
+            t0 = Date.now();
+            waiting = true;
+            Backend.openArtist(ids[step++]);
+        }
+    }
+    Connections {
+        target: Backend
+        enabled: artistTest.waiting
+        function onAlbumJsonChanged() {
+            const data = Date.now() - artistTest.t0;
+            const name = window.album?.name;
+            window.frameSwapped.connect(function once() {
+                window.frameSwapped.disconnect(once);
+                console.log("artisttest", name, "data", data, "ms, first frame", Date.now() - artistTest.t0, "ms");
+                artistTest.waiting = false;
+            });
+        }
+    }
+
     // PRISM_TEST_SYNC: sync every 3 s, ignoring the 30 s pause, and log the
     // test playlists another instance makes.
     Timer {
