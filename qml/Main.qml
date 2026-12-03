@@ -45,9 +45,9 @@ Window {
     readonly property real panelRadius: floating ? 26 - 10 : Theme.radius
     readonly property int playerHeight: floating ? 68 : 92
     readonly property int playerBottom: floating ? 16 : Theme.gap
-    // What the main area shows: "page" (album, playlist, liked, artist) or
-    // "search".
-    property string view: "page"
+    // What the main area shows: "home", "page" (album, playlist, liked,
+    // artist) or "search".
+    property string view: Backend.startView
     function openPage(kind, id) {
         view = "page";
         if (kind === "album")
@@ -58,6 +58,10 @@ Window {
             Backend.openArtist(id);
         else if (kind === "liked")
             Backend.openLiked();
+    }
+    function openHome() {
+        view = "home";
+        Backend.openHome();
     }
     function openSearch() {
         view = "search";
@@ -145,6 +149,19 @@ Window {
                 }
             }
 
+            HomePage {
+                id: home
+                x: page.x
+                width: page.width
+                height: window.height
+                visible: window.view === "home"
+                topInset: window.margin + 10
+                bottomInset: window.playerHeight + window.playerBottom + (window.floating ? 24 : 0)
+                library: window.library
+                accent: Backend.accent
+                onOpen: (kind, id) => window.openPage(kind, id)
+            }
+
             SearchPage {
                 id: search
                 x: page.x
@@ -223,7 +240,7 @@ Window {
             blurSource: sharedBlur
             items: window.library
             currentId: window.album?.id ?? ""
-            view: window.view === "search" ? "search" : (page.liked ? "liked" : "page")
+            view: window.view !== "page" ? window.view : (page.liked ? "liked" : "page")
             accent: Backend.accent
             onItemClicked: (kind, id) => window.openPage(kind, id)
             onNavigate: target => {
@@ -231,6 +248,8 @@ Window {
                     window.openPage("liked", "");
                 else if (target === "search")
                     window.openSearch();
+                else if (target === "home")
+                    window.openHome();
             }
         }
 
@@ -305,7 +324,7 @@ Window {
         }
 
         ScrollBar {
-            flickable: window.view === "search" ? search.flickable : page
+            flickable: window.view === "search" ? search.flickable : window.view === "home" ? home.flickable : page
             x: page.x + page.width - width - (window.floating ? window.margin + 4 : 6)
             y: window.margin + topBar.barHeight + 8
             height: window.height - y - window.playerHeight - window.playerBottom - 16
@@ -654,7 +673,9 @@ Window {
                 shotJump.start();
                 return;
             }
-            if (Backend.shotScroll > 0)
+            if (Backend.shotScroll > 0 && window.view === "home")
+                home.flickable.contentY = Math.min(Backend.shotScroll, home.flickable.contentHeight - home.flickable.height);
+            else if (Backend.shotScroll > 0)
                 page.scrollTo(Backend.shotScroll);
             shotGrab.start();
         }

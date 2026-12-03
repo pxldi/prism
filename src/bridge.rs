@@ -78,6 +78,11 @@ pub mod qobject {
         #[qproperty(QString, queue_json)]
         /// Results of the last search, as JSON.
         #[qproperty(QString, search_json)]
+        /// Album shelves for the home page, as JSON.
+        #[qproperty(QString, home_json)]
+        /// What the window shows first: "home", or "page" when a test or
+        /// tools/shot asked for a specific page.
+        #[qproperty(QString, start_view)]
         #[qproperty(i32, queue_index)]
         /// Likes changed in this session, as a JSON object id -> bool. Rows
         /// prefer it over the `starred` flag they were loaded with.
@@ -116,6 +121,10 @@ pub mod qobject {
 
         #[qinvokable]
         fn open_artist(self: Pin<&mut Backend>, id: &QString);
+
+        /// Reloads the home page's shelves.
+        #[qinvokable]
+        fn open_home(self: Pin<&mut Backend>);
 
         /// Searches songs, albums and artists; an empty query clears.
         #[qinvokable]
@@ -209,6 +218,8 @@ pub struct BackendRust {
     repeat: QString,
     queue_json: QString,
     search_json: QString,
+    home_json: QString,
+    start_view: QString,
     /// The query results are wanted for; older answers are dropped.
     search_query: String,
     search_songs: Vec<QueueEntry>,
@@ -305,6 +316,16 @@ impl Default for BackendRust {
             repeat: QString::from("off"),
             queue_json: QString::from("[]"),
             search_json: QString::from("null"),
+            home_json: QString::from("null"),
+            start_view: QString::from(
+                if std::env::var("PRISM_START").is_ok_and(|s| s == "home") {
+                    "home"
+                } else if std::env::var_os("PRISM_ALBUM").is_some() || std::env::var_os("PRISM_START").is_some_and(|s| !s.is_empty()) {
+                    "page"
+                } else {
+                    "home"
+                },
+            ),
             search_query: String::new(),
             search_songs: Vec::new(),
             natural: Vec::new(),
@@ -398,7 +419,13 @@ impl qobject::Backend {
                                 .find(|i| i["kind"] == "artist")
                                 .and_then(|i| i["id"].as_str().map(str::to_string))
                         });
-                    if start == "liked" {
+                    let home = this.start_view.to_string() == "home";
+                    // Home loads in any case: it is also there when the
+                    // window starts on another page.
+                    this.as_mut().open_home();
+                    if home {
+                        this.as_mut().set_busy(false);
+                    } else if start == "liked" {
                         this.open_liked();
                     } else if let (true, Some(id)) = (start == "playlist", first_playlist) {
                         this.open_playlist(&QString::from(&id));
@@ -497,6 +524,15 @@ impl qobject::Backend {
         let Some(shown) = self.shown.as_ref() else { return };
         let (queue, source) = (shown.entries.clone(), shown.id.clone());
         self.play_entries(queue, index, source);
+    }
+
+    fn open_home(self: Pin<&mut Self>) {
+        let Some(client) = self.client.clone() else { return };
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let json = load_home(&client);
+            qt.queue(move |mut this| this.as_mut().set_home_json(QString::from(&json))).ok();
+        });
     }
 
     fn play_search(self: Pin<&mut Self>, index: i32) {
@@ -1264,6 +1300,22 @@ fn cover_palette(client: &Client, cover_id: &str) -> palette::Palette {
         .and_then(|p| std::fs::read(p).ok())
         .map(|b| palette::from_image(&b))
         .unwrap_or_default()
+}
+
+/// The home page's album shelves: recently played, most played, newest.
+fn load_home(client: &Client) -> String {
+    let lists = std::thread::scope(|s| {
+        let get = |kind: &'static str| s.spawn(move || client.album_list(kind, 14).unwrap_or_default());
+        let (recent, frequent, newest) = (get("recent"), get("frequent"), get("newest"));
+        (recent.join().unwrap_or_default(), frequent.join().unwrap_or_default(), newest.join().unwrap_or_default())
+    });
+    let shelf = |albums: &[crate::subsonic::AlbumSummary]| -> Vec<serde_json::Value> {
+        albums
+            .iter()
+            .map(|a| json!({ "id": a.id, "name": a.name, "sub": a.artist, "coverId": a.cover_art }))
+            .collect()
+    };
+    json!({ "recent": shelf(&lists.0), "frequent": shelf(&lists.1), "newest": shelf(&lists.2) }).to_string()
 }
 
 fn search_page(query: &str, found: crate::subsonic::Found) -> (String, Vec<QueueEntry>) {
