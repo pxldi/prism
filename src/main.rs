@@ -2,6 +2,7 @@ mod bridge;
 mod cli;
 mod covers;
 mod credentials;
+mod lyrics;
 mod mpris;
 mod palette;
 mod playback;
@@ -16,6 +17,7 @@ fn main() {
         Some("login") => exit_with(cli::login()),
         Some("check") => exit_with(cli::check()),
         Some("api") => exit_with(cli::api(&std::env::args().skip(2).collect::<Vec<_>>())),
+        Some("lyrics") => exit_with(cli::lyrics(std::env::args().nth(2).as_deref())),
         _ => run_gui(),
     }
 }

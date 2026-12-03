@@ -16,6 +16,11 @@ Item {
     property var coverColors: []
     property var library: []
     signal openPage(string kind, string id)
+    signal renamePlaylist(string id)
+    signal deletePlaylist(var item)
+    // The page on screen is about to reload with an edit; it keeps its
+    // scroll position.
+    signal pageEdited
 
     property bool opened: false
     property string kind
@@ -26,7 +31,11 @@ Item {
 
     readonly property int rowHeight: 38
     readonly property int lineHeight: 9
-    readonly property var playlists: library.filter(i => i.kind === "playlist" && i.id !== item.id)
+    // Only your own playlists take songs.
+    readonly property var playlists: [{ id: "", name: qsTr("New playlist"), create: true }].concat(
+        library.filter(i => i.kind === "playlist" && i.id !== item.id && i.by === Backend.username))
+    readonly property bool ownPlaylist: kind === "playlist"
+        && (item.by === Backend.username || item.owner === Backend.username)
     // Menus need to be read at a glance, so the glass is darker than the
     // panels'.
     readonly property color fill: Qt.rgba(0.06, 0.06, 0.09, 0.74)
@@ -51,7 +60,7 @@ Item {
         play.push(entry(qsTr("Add to queue"), Icons.queue, () => Backend.queueItem(k, it.id, false)));
 
         const keep = [];
-        if ((k === "song" || k === "album" || k === "playlist") && playlists.length > 0)
+        if (k === "song" || k === "album" || k === "playlist")
             keep.push(entry(qsTr("Add to playlist"), Icons.plus, null, { sub: true }));
         if (k === "song" || k === "album" || k === "artist") {
             const liked = isLiked();
@@ -61,6 +70,20 @@ Item {
                             () => Backend.setStar(k, it.id, !liked), { active: liked }));
         }
 
+        if (k === "song" && it.queueIndex > 0)
+            keep.push(entry(qsTr("Remove from queue"), Icons.close, () => Backend.removeFromQueue(it.queueIndex)));
+        if (k === "song" && it.playlistId)
+            keep.push(entry(qsTr("Remove from this playlist"), Icons.close, () => {
+                root.pageEdited();
+                Backend.removeFromPlaylist(it.playlistId, it.index);
+            }));
+
+        const edit = [];
+        if (ownPlaylist) {
+            edit.push(entry(qsTr("Rename"), Icons.edit, () => root.renamePlaylist(it.id)));
+            edit.push(entry(qsTr("Delete"), Icons.trash, () => root.deletePlaylist(it)));
+        }
+
         const go = [];
         if (k !== "artist" && it.artistId)
             go.push(entry(qsTr("Go to artist"), Icons.person, () => root.openPage("artist", it.artistId)));
@@ -68,7 +91,7 @@ Item {
             go.push(entry(qsTr("Go to album"), Icons.disc, () => root.openPage("album", it.albumId)));
 
         const out = [];
-        for (const group of [play, keep, go]) {
+        for (const group of [play, keep, edit, go]) {
             if (group.length === 0)
                 continue;
             if (out.length > 0)
@@ -259,10 +282,18 @@ Item {
                     radius: 8
                     color: plArea.pressed ? Theme.pressed : plArea.containsMouse ? Theme.hover : "transparent"
                 }
-                Text {
-                    x: 12
+                SvgIcon {
+                    visible: pl.modelData.create === true
+                    x: 10
                     anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - 24
+                    size: 18
+                    path: Icons.plus
+                    color: Theme.textDim
+                }
+                Text {
+                    x: pl.modelData.create ? 40 : 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - x - 12
                     text: pl.modelData.name
                     color: Theme.text
                     font.family: Theme.font
@@ -275,9 +306,12 @@ Item {
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
-                        const k = root.kind, id = root.item.id;
+                        const k = root.kind, it = root.item;
                         root.close();
-                        Backend.addToPlaylist(pl.modelData.id, k, id);
+                        if (pl.modelData.create)
+                            Backend.createPlaylist(it.name ?? "", k, it.id);
+                        else
+                            Backend.addToPlaylist(pl.modelData.id, k, it.id);
                     }
                 }
             }

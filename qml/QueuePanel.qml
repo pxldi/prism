@@ -50,7 +50,41 @@ GlassPanel {
             queueIndex: root.current
             current: true
         }
-        Section { text: qsTr("Next up"); visible: root.next.length > 0 }
+        Item {
+            width: parent.width
+            height: nextLabel.height
+            visible: root.next.length > 0
+            Section { id: nextLabel; text: qsTr("Next up") }
+            Text {
+                id: clear
+                anchors.right: parent.right
+                anchors.rightMargin: 12
+                anchors.bottom: nextLabel.bottom
+                anchors.bottomMargin: 6
+                text: qsTr("Clear")
+                color: clearHover.hovered ? Theme.text : Theme.textDim
+                font.family: Theme.font
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+                HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: Backend.clearQueue() }
+            }
+        }
+    }
+
+    // Dragging a coming song: where it would land, as a slot between rows
+    // (0 = before the first), or -1.
+    property int dropSlot: -1
+    readonly property int rowStep: 58
+    function slotAt(sceneY) {
+        const y = list.mapFromItem(null, 0, sceneY).y + list.contentY - list.originY;
+        return Math.max(0, Math.min(root.next.length, Math.round(y / rowStep)));
+    }
+    function drop(from, slot) {
+        const fromLocal = from - root.current - 1;
+        const toLocal = slot > fromLocal ? slot - 1 : slot;
+        if (toLocal !== fromLocal)
+            Backend.moveInQueue(from, root.current + 1 + toLocal);
     }
 
     ListView {
@@ -74,6 +108,19 @@ GlassPanel {
             entry: modelData
             // Index in the whole queue.
             queueIndex: root.current + 1 + index
+        }
+
+        // The drop line.
+        Rectangle {
+            visible: root.dropSlot >= 0
+            parent: list.contentItem
+            x: 8
+            width: list.width - 16
+            height: 2
+            radius: 1
+            color: root.accent
+            y: list.originY + root.dropSlot * root.rowStep - 2
+            z: 10
         }
 
         footer: Item {
@@ -118,9 +165,29 @@ GlassPanel {
         TapHandler {
             acceptedButtons: Qt.RightButton
             onTapped: point => Menus.open("song", { id: row.entry.id, name: row.entry.title, artistId: row.entry.artistId,
-                                                    albumId: row.entry.albumId, starred: row.entry.starred },
+                                                    albumId: row.entry.albumId, starred: row.entry.starred,
+                                                    queueIndex: row.current ? -1 : row.queueIndex },
                                           row, point.position.x, point.position.y)
         }
+        // Drag a coming song to another place in the queue.
+        DragHandler {
+            id: drag
+            enabled: !row.current
+            target: null
+            yAxis.enabled: true
+            xAxis.enabled: false
+            onCentroidChanged: if (active) root.dropSlot = root.slotAt(centroid.scenePosition.y)
+            onActiveChanged: {
+                if (active) {
+                    root.dropSlot = root.slotAt(centroid.scenePosition.y);
+                } else {
+                    if (root.dropSlot >= 0)
+                        root.drop(row.queueIndex, root.dropSlot);
+                    root.dropSlot = -1;
+                }
+            }
+        }
+        opacity: drag.active ? 0.4 : 1
 
         Rectangle {
             anchors.fill: parent
@@ -166,11 +233,22 @@ GlassPanel {
                 elide: Text.ElideRight
             }
         }
+        IconButton {
+            anchors.right: parent.right
+            anchors.rightMargin: 4
+            anchors.verticalCenter: parent.verticalCenter
+            width: 32; height: 32
+            visible: row.hovered && !row.current
+            icon: Icons.close
+            iconSize: 14
+            onClicked: Backend.removeFromQueue(row.queueIndex)
+        }
         Text {
             id: length
             anchors.right: parent.right
             anchors.rightMargin: 12
             anchors.verticalCenter: parent.verticalCenter
+            visible: !(row.hovered && !row.current)
             text: Icons.duration(row.entry?.duration ?? 0)
             color: Theme.textDim
             font.family: Theme.font

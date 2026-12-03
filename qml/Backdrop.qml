@@ -18,6 +18,8 @@ Item {
     property string style: "header"
     // The window's corner radius; the mesh and the base cut their corners.
     property real cornerRadius: 0
+    // Over KWin's blur the mesh lets some of the desktop through.
+    property bool translucent: false
     property url cover
     property color tint: "#1c1e30"
     property color accent: "#788cff"
@@ -34,9 +36,12 @@ Item {
     Behavior on tint { ColorAnimation { duration: Theme.slow; easing.type: Easing.InOutQuad } }
     Behavior on accent { ColorAnimation { duration: Theme.slow; easing.type: Easing.InOutQuad } }
 
+    // The dark base. Over KWin's blur it is left out for the mesh style, or
+    // the window would stay nearly opaque.
     Rectangle {
         anchors.fill: parent
         radius: root.cornerRadius
+        visible: !(root.translucent && root.style === "mesh")
         gradient: Gradient {
             GradientStop {
                 position: 0.0
@@ -62,7 +67,7 @@ Item {
         anchors.fill: parent
         colors: root.colors
         fallback: root.tint
-        opacity: root.style === "mesh" ? 1 : (root.soft ? 0.5 : 0)
+        opacity: (root.style === "mesh" ? 1 : (root.soft ? 0.5 : 0)) * (root.translucent ? 0.72 : 1)
         visible: opacity > 0
         active: visible && root.animate
         shade: 1

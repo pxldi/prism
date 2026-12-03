@@ -27,7 +27,9 @@ pub mod qobject {
     unsafe extern "C++" {
         include!("prism/window_effects.h");
         #[namespace = "prism"]
-        fn enable_blur_behind(enable: bool);
+        fn enable_blur_behind(enable: bool, radius: i32);
+        #[namespace = "prism"]
+        fn blur_available() -> bool;
         #[namespace = "prism"]
         fn use_alpha_buffer();
         #[namespace = "prism"]
@@ -61,6 +63,7 @@ pub mod qobject {
         #[qproperty(bool, test_queue)]
         #[qproperty(bool, test_switch)]
         #[qproperty(bool, test_menu)]
+        #[qproperty(bool, test_playlist)]
         /// tools/shot: open the right-click menu before the shot.
         #[qproperty(QString, shot_menu)]
         /// tools/shot: start with the queue panel open.
@@ -71,6 +74,19 @@ pub mod qobject {
         #[qproperty(i32, window_width)]
         #[qproperty(i32, window_height)]
         // Playback
+        /// No login is stored: the window shows the login page.
+        #[qproperty(bool, needs_login)]
+        /// Why the last login attempt failed; empty when it did not.
+        #[qproperty(QString, login_error)]
+        /// The server logged in to, for the settings page.
+        #[qproperty(QString, server_url)]
+        /// Settings, saved in the state file: "album", "track" or "no".
+        #[qproperty(QString, replaygain)]
+        #[qproperty(QString, audio_device)]
+        /// [{ name, description }], filled by list_audio_devices().
+        #[qproperty(QString, audio_devices_json)]
+        #[qproperty(bool, lrclib)]
+        #[qproperty(bool, translucent_window)]
         #[qproperty(bool, playing)]
         #[qproperty(f64, position)]
         #[qproperty(f64, duration)]
@@ -97,6 +113,11 @@ pub mod qobject {
         /// A short message for the toast ("Added to queue"). `notice_count`
         /// goes up with each one, so the same text twice shows twice.
         #[qproperty(QString, notice)]
+        /// The logged-in user; only their own playlists can be edited.
+        #[qproperty(QString, username)]
+        /// The playing song's lyrics: { id, loading } while they are looked
+        /// up, then { id, source, synced, lines: [{ ms, text }] }.
+        #[qproperty(QString, lyrics_json)]
         #[qproperty(i32, notice_count)]
         /// Goes up whenever a cover arrives, so bindings that asked
         /// `cover_url` for a missing cover ask again.
@@ -110,11 +131,43 @@ pub mod qobject {
         #[qinvokable]
         fn refresh(self: Pin<&mut Backend>);
 
+        /// Checks the login against the server and, if it works, stores it
+        /// in the keyring and loads the library.
+        #[qinvokable]
+        fn login(self: Pin<&mut Backend>, url: &QString, username: &QString, password: &QString);
+
+        /// Stops playback, forgets the login and shows the login page.
+        #[qinvokable]
+        fn logout(self: Pin<&mut Backend>);
+
+        #[qinvokable]
+        fn set_replaygain_mode(self: Pin<&mut Backend>, mode: &QString);
+
+        #[qinvokable]
+        fn set_output_device(self: Pin<&mut Backend>, name: &QString);
+
+        /// Fills audio_devices_json with mpv's outputs.
+        #[qinvokable]
+        fn list_audio_devices(self: Pin<&mut Backend>);
+
+        #[qinvokable]
+        fn set_lrclib_enabled(self: Pin<&mut Backend>, enabled: bool);
+
+        #[qinvokable]
+        fn set_translucent(self: Pin<&mut Backend>, enabled: bool);
+
         #[qinvokable]
         fn open_album(self: Pin<&mut Backend>, id: &QString);
 
+        /// Blur behind the window, inside corners of `radius` px.
         #[qinvokable]
-        fn enable_window_blur(self: &Backend, enable: bool);
+        fn enable_window_blur(self: &Backend, enable: bool, radius: i32);
+
+        /// Whether the window can be translucent: KWin blurs behind it and
+        /// PRISM_OPAQUE is not set. Without blur the desktop would show
+        /// through sharp.
+        #[qinvokable]
+        fn window_blur_available(self: &Backend) -> bool;
 
         #[qinvokable]
         fn window_shadow(self: &Backend, radius: i32, enable: bool);
@@ -204,6 +257,41 @@ pub mod qobject {
         /// Appends the item's songs to a playlist on the server.
         #[qinvokable]
         fn add_to_playlist(self: Pin<&mut Backend>, playlist_id: &QString, kind: &QString, id: &QString);
+
+        /// Creates a playlist. With an item (`kind`, `id`) it holds that
+        /// item's songs; without, it is empty, named "My Playlist #N" and
+        /// opens. An empty `name` picks one.
+        #[qinvokable]
+        fn create_playlist(self: Pin<&mut Backend>, name: &QString, kind: &QString, id: &QString);
+
+        #[qinvokable]
+        fn rename_playlist(self: Pin<&mut Backend>, id: &QString, name: &QString);
+
+        #[qinvokable]
+        fn delete_playlist(self: Pin<&mut Backend>, id: &QString);
+
+        /// Looks up the playing song's lyrics. Called by the lyrics view
+        /// only, so songs nobody reads along with are never sent to LRCLIB.
+        #[qinvokable]
+        fn fetch_lyrics(self: Pin<&mut Backend>);
+
+        /// Removes the song at `index` from the queue. Only songs after the
+        /// one playing can go.
+        #[qinvokable]
+        fn remove_from_queue(self: Pin<&mut Backend>, index: i32);
+
+        /// Moves a coming song from `from` to `to` (both after the one
+        /// playing).
+        #[qinvokable]
+        fn move_in_queue(self: Pin<&mut Backend>, from: i32, to: i32);
+
+        /// Removes everything after the song playing.
+        #[qinvokable]
+        fn clear_queue(self: Pin<&mut Backend>);
+
+        /// Removes the song at `index` from the playlist on screen.
+        #[qinvokable]
+        fn remove_from_playlist(self: Pin<&mut Backend>, id: &QString, index: i32);
     }
 
     impl cxx_qt::Threading for Backend {}
@@ -235,12 +323,21 @@ pub struct BackendRust {
     test_queue: bool,
     test_switch: bool,
     test_menu: bool,
+    test_playlist: bool,
     shot_menu: QString,
     shot_queue: bool,
     shot_play: bool,
     start_search: QString,
     window_width: i32,
     window_height: i32,
+    needs_login: bool,
+    login_error: QString,
+    server_url: QString,
+    replaygain: QString,
+    audio_device: QString,
+    audio_devices_json: QString,
+    lrclib: bool,
+    translucent_window: bool,
     playing: bool,
     position: f64,
     duration: f64,
@@ -270,6 +367,8 @@ pub struct BackendRust {
     star_changes: QString,
     notice: QString,
     notice_count: i32,
+    username: QString,
+    lyrics_json: QString,
     covers_version: i32,
     page_cover: QString,
     /// Covers being fetched, so a row asking twice does not fetch twice.
@@ -343,12 +442,21 @@ impl Default for BackendRust {
             test_queue: std::env::var_os("PRISM_TEST_QUEUE").is_some(),
             test_switch: std::env::var_os("PRISM_TEST_SWITCH").is_some(),
             test_menu: std::env::var_os("PRISM_TEST_MENU").is_some(),
+            test_playlist: std::env::var_os("PRISM_TEST_PLAYLIST").is_some(),
             shot_menu: QString::from(&std::env::var("PRISM_MENU").unwrap_or_default()),
             shot_queue: std::env::var_os("PRISM_QUEUE").is_some_and(|s| !s.is_empty()),
             shot_play: std::env::var_os("PRISM_PLAY").is_some_and(|s| !s.is_empty()),
             start_search: QString::from(&std::env::var("PRISM_SEARCH").unwrap_or_default()),
             window_width: 1440,
             window_height: 900,
+            needs_login: false,
+            login_error: QString::default(),
+            server_url: QString::default(),
+            replaygain: QString::from(&saved.replaygain),
+            audio_device: QString::from(&saved.audio_device),
+            audio_devices_json: QString::from("[]"),
+            lrclib: saved.lrclib,
+            translucent_window: saved.translucent,
             playing: false,
             position: 0.0,
             duration: 0.0,
@@ -379,6 +487,8 @@ impl Default for BackendRust {
             star_changes: QString::from("{}"),
             notice: QString::default(),
             notice_count: 0,
+            username: QString::default(),
+            lyrics_json: QString::from("null"),
             covers_version: 0,
             page_cover: QString::default(),
             covers_pending: std::collections::HashSet::new(),
@@ -439,6 +549,15 @@ impl cxx_qt::Initialize for qobject::Backend {
 
 impl qobject::Backend {
     fn refresh(mut self: Pin<&mut Self>) {
+        // No login yet: the login page, not an error.
+        // PRISM_LOGIN_PAGE shows it with a login stored, for screenshots.
+        if std::env::var_os("PRISM_LOGIN_PAGE").is_some() || matches!(credentials::load(), Ok(None)) {
+            self.as_mut().set_status(QString::default());
+            self.as_mut().set_busy(false);
+            self.as_mut().set_needs_login(true);
+            return;
+        }
+        self.as_mut().set_needs_login(false);
         self.as_mut().set_busy(true);
         self.as_mut().set_status(QString::from("Connecting"));
         let qt = self.qt_thread();
@@ -448,6 +567,8 @@ impl qobject::Backend {
                 Ok((client, library, first)) => {
                     let reports = spawn_reporter(client.clone());
                     this.as_mut().rust_mut().reports = Some(reports);
+                    this.as_mut().set_username(QString::from(client.username()));
+                    this.as_mut().set_server_url(QString::from(client.server_url()));
                     this.as_mut().rust_mut().client = Some(client);
                     this.as_mut().restore_queue();
                     this.as_mut().set_library_json(QString::from(&library));
@@ -559,8 +680,12 @@ impl qobject::Backend {
         });
     }
 
-    fn enable_window_blur(&self, enable: bool) {
-        qobject::enable_blur_behind(enable);
+    fn window_blur_available(&self) -> bool {
+        std::env::var_os("PRISM_OPAQUE").is_none_or(|v| v.is_empty()) && qobject::blur_available()
+    }
+
+    fn enable_window_blur(&self, enable: bool, radius: i32) {
+        qobject::enable_blur_behind(enable, radius);
     }
 
     fn window_shadow(&self, radius: i32, enable: bool) {
@@ -641,7 +766,11 @@ impl qobject::Backend {
         let queue: Vec<QueueEntry> = order.iter().map(|&i| natural[i].clone()).collect();
         let urls: Vec<String> = queue.iter().map(|e| client.stream_url(&e.song.id)).collect();
         if self.player.is_none() {
-            match Player::new(resume.is_some()) {
+            match Player::new(
+                resume.is_some(),
+                &self.replaygain.to_string(),
+                &self.audio_device.to_string(),
+            ) {
                 Ok(player) => {
                     let qt = self.qt_thread();
                     player.spawn_events(move |event| {
@@ -698,6 +827,10 @@ impl qobject::Backend {
             shuffle: self.shuffle,
             repeat: self.repeat.to_string(),
             source: self.queue_source.to_string(),
+            replaygain: self.replaygain.to_string(),
+            audio_device: self.audio_device.to_string(),
+            lrclib: self.lrclib,
+            translucent: self.translucent_window,
         }
         .save();
     }
@@ -1136,6 +1269,346 @@ impl qobject::Backend {
         });
     }
 
+    fn create_playlist(self: Pin<&mut Self>, name: &QString, kind: &QString, id: &QString) {
+        let Some(client) = self.client.clone() else { return };
+        let (kind, id) = (kind.to_string(), id.to_string());
+        let empty = kind.is_empty();
+        let name = match name.to_string().trim() {
+            "" if empty => {
+                let mine = serde_json::from_str::<serde_json::Value>(&self.library_json.to_string())
+                    .ok()
+                    .and_then(|v| v.as_array().cloned())
+                    .unwrap_or_default()
+                    .iter()
+                    .filter(|i| i["kind"] == "playlist" && i["by"] == client.username())
+                    .count();
+                format!("My Playlist #{}", mine + 1)
+            }
+            "" => "New playlist".to_string(),
+            n => n.to_string(),
+        };
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let result = (|| {
+                let songs = if empty {
+                    vec![]
+                } else {
+                    fetch_entries(&client, &kind, &id)?
+                };
+                let ids: Vec<String> = songs.iter().map(|e| e.song.id.clone()).collect();
+                let created = client.create_playlist(&name, &ids)?;
+                // Without an id in the answer, the newest playlist of that
+                // name is the one just made.
+                let created = match created {
+                    Some(id) => Some(id),
+                    None => client
+                        .playlists()?
+                        .into_iter()
+                        .filter(|p| p.name == name)
+                        .max_by(|a, b| a.created.cmp(&b.created))
+                        .map(|p| p.id),
+                };
+                Ok::<_, String>((created, ids.len()))
+            })();
+            qt.queue(move |mut this| match result {
+                Ok((created, n)) => {
+                    this.as_mut().reload_library();
+                    if empty {
+                        this.as_mut().notify(&format!("Created {name}"));
+                        if let Some(id) = created {
+                            this.open_playlist(&QString::from(&id));
+                        }
+                    } else {
+                        let what = if n == 1 {
+                            "1 song".to_string()
+                        } else {
+                            format!("{n} songs")
+                        };
+                        this.as_mut().notify(&format!("Added {what} to {name}"));
+                    }
+                }
+                Err(e) => this.as_mut().notify(&format!("Could not create the playlist: {e}")),
+            })
+            .ok();
+        });
+    }
+
+    fn login(mut self: Pin<&mut Self>, url: &QString, username: &QString, password: &QString) {
+        let creds = credentials::Credentials {
+            url: normalize_server_url(&url.to_string()),
+            username: username.to_string().trim().to_string(),
+            password: password.to_string(),
+        };
+        if creds.url.is_empty() || creds.username.is_empty() || creds.password.is_empty() {
+            self.as_mut()
+                .set_login_error(QString::from("Fill in the server, your username and your password."));
+            return;
+        }
+        self.as_mut().set_login_error(QString::default());
+        self.as_mut().set_busy(true);
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let result = Client::new(creds.clone())
+                .ping()
+                .and_then(|()| credentials::store(&creds));
+            qt.queue(move |mut this| {
+                this.as_mut().set_busy(false);
+                match result {
+                    Ok(()) => this.refresh(),
+                    Err(e) => this.as_mut().set_login_error(QString::from(&login_message(&e))),
+                }
+            })
+            .ok();
+        });
+    }
+
+    fn logout(mut self: Pin<&mut Self>) {
+        if let Err(e) = credentials::delete() {
+            self.as_mut().notify(&format!("Could not log out: {e}"));
+            return;
+        }
+        if let Some(player) = self.player.as_ref() {
+            player.stop();
+        }
+        let mut rust = self.as_mut().rust_mut();
+        rust.client = None;
+        rust.reports = None;
+        rust.queue.clear();
+        rust.natural.clear();
+        rust.order.clear();
+        rust.shown = None;
+        rust.queued_ahead = 0;
+        rust.session.set_queue(vec![]);
+        self.as_mut().publish_queue();
+        self.as_mut().set_queue_index(-1);
+        self.as_mut().set_now_json(QString::from("null"));
+        self.as_mut().set_playing(false);
+        self.as_mut().set_library_json(QString::from("[]"));
+        self.as_mut().set_home_json(QString::from("null"));
+        self.as_mut().set_username(QString::default());
+        self.as_mut().set_server_url(QString::default());
+        self.as_mut().set_needs_login(true);
+    }
+
+    fn set_replaygain_mode(mut self: Pin<&mut Self>, mode: &QString) {
+        let mode = mode.to_string();
+        if !["album", "track", "no"].contains(&mode.as_str()) {
+            return;
+        }
+        if let Some(player) = self.player.as_ref() {
+            player.set_replaygain(&mode);
+        }
+        self.as_mut().set_replaygain(QString::from(&mode));
+        self.save_state();
+    }
+
+    fn set_output_device(mut self: Pin<&mut Self>, name: &QString) {
+        let name = name.to_string();
+        if let Some(player) = self.player.as_ref() {
+            player.set_audio_device(&name);
+        }
+        self.as_mut().set_audio_device(QString::from(&name));
+        self.save_state();
+    }
+
+    fn list_audio_devices(mut self: Pin<&mut Self>) {
+        // Without playback yet, a paused mpv just for the list.
+        let devices = match self.player.as_ref() {
+            Some(player) => player.audio_devices(),
+            None => Player::new(true, "no", "auto")
+                .map(|p| p.audio_devices())
+                .unwrap_or_default(),
+        };
+        let list: Vec<_> = devices
+            .into_iter()
+            .map(|(name, description)| json!({ "name": name, "description": description }))
+            .collect();
+        let json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".into());
+        self.as_mut().set_audio_devices_json(QString::from(&json));
+    }
+
+    fn set_lrclib_enabled(mut self: Pin<&mut Self>, enabled: bool) {
+        self.as_mut().set_lrclib(enabled);
+        self.save_state();
+    }
+
+    fn set_translucent(mut self: Pin<&mut Self>, enabled: bool) {
+        self.as_mut().set_translucent_window(enabled);
+        self.save_state();
+    }
+
+    fn remove_from_queue(mut self: Pin<&mut Self>, index: i32) {
+        let Some(cur) = usize::try_from(self.queue_index).ok() else {
+            return;
+        };
+        let Some(index) = usize::try_from(index)
+            .ok()
+            .filter(|i| *i > cur && *i < self.queue.len())
+        else {
+            return;
+        };
+        if let Some(player) = self.player.as_ref()
+            && let Err(e) = player.remove(index)
+        {
+            self.as_mut().notify(&format!("Could not remove: {e}"));
+            return;
+        }
+        let mut rust = self.as_mut().rust_mut();
+        let (queue, order, natural) = remove_entry(
+            std::mem::take(&mut rust.queue),
+            std::mem::take(&mut rust.order),
+            std::mem::take(&mut rust.natural),
+            index,
+        );
+        rust.queue = queue;
+        rust.order = order;
+        rust.natural = natural;
+        if index <= cur + rust.queued_ahead {
+            rust.queued_ahead = rust.queued_ahead.saturating_sub(1);
+        }
+        let ids = rust.queue.iter().map(|e| e.song.id.clone()).collect();
+        rust.session.reorder(ids, cur);
+        self.as_mut().publish_queue();
+    }
+
+    fn move_in_queue(mut self: Pin<&mut Self>, from: i32, to: i32) {
+        let Some(cur) = usize::try_from(self.queue_index).ok() else {
+            return;
+        };
+        let len = self.queue.len();
+        let valid = |i: i32| usize::try_from(i).ok().filter(|i| *i > cur && *i < len);
+        let (Some(from), Some(to)) = (valid(from), valid(to)) else {
+            return;
+        };
+        if from == to {
+            return;
+        }
+        if let Some(player) = self.player.as_ref()
+            && let Err(e) = player.move_entry(from, to)
+        {
+            self.as_mut().notify(&format!("Could not move: {e}"));
+            return;
+        }
+        let mut rust = self.as_mut().rust_mut();
+        let entry = rust.queue.remove(from);
+        rust.queue.insert(to, entry);
+        let slot = rust.order.remove(from);
+        rust.order.insert(to, slot);
+        let ids = rust.queue.iter().map(|e| e.song.id.clone()).collect();
+        rust.session.reorder(ids, cur);
+        self.as_mut().publish_queue();
+    }
+
+    fn clear_queue(mut self: Pin<&mut Self>) {
+        let Some(cur) = usize::try_from(self.queue_index).ok().filter(|i| *i < self.queue.len()) else {
+            return;
+        };
+        if let Some(player) = self.player.as_ref() {
+            for index in (cur + 1..self.queue.len()).rev() {
+                if let Err(e) = player.remove(index) {
+                    self.as_mut().notify(&format!("Could not clear: {e}"));
+                    return;
+                }
+            }
+        }
+        let mut rust = self.as_mut().rust_mut();
+        rust.queue.truncate(cur + 1);
+        // What is left plays in the order shown; shuffle starts over from it.
+        rust.natural = rust.queue.clone();
+        rust.order = (0..rust.queue.len()).collect();
+        rust.queued_ahead = 0;
+        let ids = rust.queue.iter().map(|e| e.song.id.clone()).collect();
+        rust.session.reorder(ids, cur);
+        self.as_mut().publish_queue();
+        self.as_mut().notify("Cleared the queue");
+    }
+
+    fn fetch_lyrics(mut self: Pin<&mut Self>) {
+        let Some(client) = self.client.clone() else { return };
+        let Some(song) = usize::try_from(self.queue_index)
+            .ok()
+            .and_then(|i| self.queue.get(i))
+            .map(|e| e.song.clone())
+        else {
+            return;
+        };
+        let shown: serde_json::Value = serde_json::from_str(&self.lyrics_json.to_string()).unwrap_or_default();
+        if shown["id"] == song.id.as_str() {
+            return;
+        }
+        let lrclib = self.lrclib;
+        let loading = json!({ "id": song.id, "loading": true }).to_string();
+        self.as_mut().set_lyrics_json(QString::from(&loading));
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let found = crate::lyrics::find(&client, &song, lrclib);
+            let json = json!({
+                "id": song.id, "source": found.source, "synced": found.synced, "lines": found.lines,
+            })
+            .to_string();
+            qt.queue(move |mut this| {
+                // Only if the song is still the one asked about.
+                let still: serde_json::Value = serde_json::from_str(&this.lyrics_json.to_string()).unwrap_or_default();
+                if still["id"] == song.id.as_str() {
+                    this.as_mut().set_lyrics_json(QString::from(&json));
+                }
+            })
+            .ok();
+        });
+    }
+
+    fn rename_playlist(self: Pin<&mut Self>, id: &QString, name: &QString) {
+        let (id, name) = (id.to_string(), name.to_string().trim().to_string());
+        if name.is_empty() {
+            return;
+        }
+        self.edit_playlist(id.clone(), format!("Renamed to {name}"), move |c| {
+            c.rename_playlist(&id, &name)
+        });
+    }
+
+    fn delete_playlist(self: Pin<&mut Self>, id: &QString) {
+        let id = id.to_string();
+        let target = id.clone();
+        self.edit_playlist(id, "Deleted the playlist".into(), move |c| c.delete_playlist(&target));
+    }
+
+    fn remove_from_playlist(self: Pin<&mut Self>, id: &QString, index: i32) {
+        let Ok(index) = usize::try_from(index) else { return };
+        let id = id.to_string();
+        let target = id.clone();
+        self.edit_playlist(id, "Removed from the playlist".into(), move |c| {
+            c.remove_from_playlist(&target, index)
+        });
+    }
+
+    /// Runs a playlist change on the server, then reloads the library and,
+    /// if the playlist is on screen and still exists, its page.
+    fn edit_playlist(
+        self: Pin<&mut Self>,
+        id: String,
+        done: String,
+        change: impl FnOnce(&Client) -> Result<(), String> + Send + 'static,
+    ) {
+        let Some(client) = self.client.clone() else { return };
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let result = change(&client);
+            qt.queue(move |mut this| match result {
+                Ok(()) => {
+                    this.as_mut().notify(&done);
+                    this.as_mut().reload_library();
+                    let showing = this.shown.as_ref().is_some_and(|s| s.id == id);
+                    if showing && !done.starts_with("Deleted") {
+                        this.open_playlist(&QString::from(&id));
+                    }
+                }
+                Err(e) => this.as_mut().notify(&format!("Could not change the playlist: {e}")),
+            })
+            .ok();
+        });
+    }
+
     /// Fetches an item's songs off the GUI thread, then hands them to `then`
     /// on it.
     fn with_entries(
@@ -1536,6 +2009,51 @@ fn load_album(client: &Client, id: &str) -> Result<(String, palette::Palette, Sh
     ))
 }
 
+/// Takes the song at `index` (in play order) out of the queue, out of the
+/// page order it came from, and out of the map between the two.
+fn remove_entry<T>(
+    mut queue: Vec<T>,
+    mut order: Vec<usize>,
+    mut natural: Vec<T>,
+    index: usize,
+) -> (Vec<T>, Vec<usize>, Vec<T>) {
+    queue.remove(index);
+    let gone = order.remove(index);
+    if gone < natural.len() {
+        natural.remove(gone);
+    }
+    for slot in order.iter_mut() {
+        if *slot > gone {
+            *slot -= 1;
+        }
+    }
+    (queue, order, natural)
+}
+
+/// What people type for a server: "music.example.org", with or without
+/// https://, a trailing slash or the API's /rest.
+fn normalize_server_url(input: &str) -> String {
+    let mut url = input.trim().trim_end_matches('/').to_string();
+    if url.is_empty() {
+        return url;
+    }
+    if !url.contains("://") {
+        url = format!("https://{url}");
+    }
+    url.strip_suffix("/rest").map(str::to_string).unwrap_or(url)
+}
+
+/// A failed login in words for the login page.
+fn login_message(error: &str) -> String {
+    if error.contains("server error 40") || error.contains("server error 41") {
+        "Wrong username or password.".into()
+    } else if error.contains("Secret Service") {
+        format!("Could not save the login in the keyring: {error}")
+    } else {
+        format!("Could not reach the server: {error}")
+    }
+}
+
 /// A song as a queue entry, with the small cover MPRIS shows.
 fn entry_for(song: Song) -> QueueEntry {
     QueueEntry {
@@ -1801,5 +2319,32 @@ fn shuffle_in_place(items: &mut [usize]) {
         x ^= x << 17;
         let j = (x % (i as u64 + 1)) as usize;
         items.swap(i, j);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::remove_entry;
+
+    #[test]
+    fn normalizes_what_people_type_for_a_server() {
+        use super::normalize_server_url as n;
+        assert_eq!(n("music.example.org"), "https://music.example.org");
+        assert_eq!(n(" https://music.example.org/rest/ "), "https://music.example.org");
+        assert_eq!(n("http://10.0.0.2:4533/"), "http://10.0.0.2:4533");
+        assert_eq!(n(""), "");
+    }
+
+    #[test]
+    fn removing_from_a_shuffled_queue_keeps_the_page_order_in_step() {
+        // Page order a b c d, shuffled to c a d b.
+        let natural = vec!["a", "b", "c", "d"];
+        let order = vec![2, 0, 3, 1];
+        let queue: Vec<_> = order.iter().map(|&i| natural[i]).collect();
+        let (queue, order, natural) = remove_entry(queue, order, natural, 2);
+        assert_eq!(queue, vec!["c", "a", "b"]);
+        assert_eq!(natural, vec!["a", "b", "c"]);
+        let rebuilt: Vec<_> = order.iter().map(|&i| natural[i]).collect();
+        assert_eq!(rebuilt, queue);
     }
 }

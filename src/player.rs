@@ -29,7 +29,7 @@ pub struct Player {
 impl Player {
     /// `paused` starts mpv paused, so its first pause report already says
     /// so; a restored queue must never look like it started playing.
-    pub fn new(paused: bool) -> Result<Self, String> {
+    pub fn new(paused: bool, replaygain: &str, audio_device: &str) -> Result<Self, String> {
         // Qt sets the process locale from the environment; mpv refuses to
         // start unless numbers are formatted the C way.
         // SAFETY: called on the GUI thread before mpv or any other thread
@@ -46,7 +46,8 @@ impl Player {
                 ("idle", "yes"),
                 ("gapless-audio", "yes"),
                 ("prefetch-playlist", "yes"),
-                ("replaygain", "album"),
+                ("replaygain", replaygain),
+                ("audio-device", audio_device),
                 ("replaygain-clip", "no"),
                 ("audio-client-name", "prism"),
                 ("cache", "yes"),
@@ -161,6 +162,45 @@ impl Player {
             .set_property("loop-playlist", if mode == "all" { "inf" } else { "no" });
     }
 
+    pub fn stop(&self) {
+        let _ = self.cmd("stop", &[]);
+    }
+
+    pub fn set_replaygain(&self, mode: &str) {
+        let _ = self.mpv.set_property("replaygain", mode);
+    }
+
+    pub fn set_audio_device(&self, name: &str) {
+        let _ = self.mpv.set_property("audio-device", name);
+    }
+
+    /// The outputs mpv can play to, as (name, description); "auto" first.
+    pub fn audio_devices(&self) -> Vec<(String, String)> {
+        let json: String = self.mpv.get_property("audio-device-list").unwrap_or_default();
+        let all = serde_json::from_str::<Vec<serde_json::Value>>(&json)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|d| {
+                Some((
+                    d["name"].as_str()?.to_string(),
+                    d["description"].as_str().unwrap_or_default().to_string(),
+                ))
+            })
+            .collect();
+        tidy_devices(all)
+    }
+
+    pub fn remove(&self, index: usize) -> Result<(), String> {
+        self.cmd("playlist-remove", &[&index.to_string()])
+    }
+
+    /// Moves the entry at `from` so it ends up at index `to`. mpv's own
+    /// target is the entry to go before, one further when moving down.
+    pub fn move_entry(&self, from: usize, to: usize) -> Result<(), String> {
+        let before = if from < to { to + 1 } else { to };
+        self.cmd("playlist-move", &[&from.to_string(), &before.to_string()])
+    }
+
     pub fn play_index(&self, index: usize) {
         let _ = self.mpv.set_property("playlist-pos", index as i64);
         self.set_paused(false);
@@ -199,5 +239,37 @@ impl Player {
 
     fn cmd(&self, name: &str, args: &[&str]) -> Result<(), String> {
         self.mpv.command(name, args).map_err(|e| format!("mpv {name}: {e}"))
+    }
+}
+
+/// mpv lists most outputs twice, through PipeWire and through ALSA. Where
+/// PipeWire is there, its entries are the ones to pick; names that repeat
+/// are shown once.
+fn tidy_devices(all: Vec<(String, String)>) -> Vec<(String, String)> {
+    let pipewire = all.iter().any(|(n, _)| n.starts_with("pipewire/"));
+    let mut seen = std::collections::HashSet::new();
+    all.into_iter()
+        .filter(|(n, _)| n == "auto" || !pipewire || n.starts_with("pipewire"))
+        .filter(|(_, d)| seen.insert(d.clone()))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tidy_devices;
+
+    #[test]
+    fn lists_each_output_once_preferring_pipewire() {
+        let d = |n: &str, desc: &str| (n.to_string(), desc.to_string());
+        let got = tidy_devices(vec![
+            d("auto", "Autoselect device"),
+            d("pipewire", "Default (pipewire)"),
+            d("pipewire/hdmi", "HDMI"),
+            d("pipewire/hdmi-2", "HDMI"),
+            d("alsa/hdmi", "HDMI"),
+            d("alsa/default", "Default (alsa)"),
+        ]);
+        let names: Vec<_> = got.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, vec!["auto", "pipewire", "pipewire/hdmi"]);
     }
 }

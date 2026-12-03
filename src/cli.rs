@@ -92,3 +92,35 @@ pub fn api(args: &[String]) -> Result<(), String> {
     println!("{}", serde_json::to_string_pretty(&value).unwrap_or_default());
     Ok(())
 }
+
+/// `prism lyrics <song id>`: finds a song's lyrics the way the app does and
+/// prints where they came from and how they start.
+pub fn lyrics(id: Option<&str>) -> Result<(), String> {
+    let id = id.ok_or("usage: prism lyrics <song id>")?;
+    let creds = credentials::load()?.ok_or("no login stored, run `prism login`")?;
+    let client = Client::new(creds);
+    let song = client.song(id)?;
+    let found = crate::lyrics::find(&client, &song, true);
+    println!(
+        "{} - {}: {} lines from {}{}",
+        song.artist,
+        song.title,
+        found.lines.len(),
+        if found.source.is_empty() {
+            "nowhere"
+        } else {
+            &found.source
+        },
+        if found.synced { ", synced" } else { "" }
+    );
+    for line in found.lines.iter().take(4) {
+        println!(
+            "  {:>8} {}",
+            line.ms
+                .map(|m| format!("{:.1}s", m as f64 / 1000.0))
+                .unwrap_or_default(),
+            line.text
+        );
+    }
+    Ok(())
+}

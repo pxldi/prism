@@ -16,6 +16,14 @@ pub struct State {
     /// `queue_source` of the last queue: an album or playlist id, "liked",
     /// or "search".
     pub source: String,
+    /// mpv's ReplayGain mode: "album", "track" or "no".
+    pub replaygain: String,
+    /// mpv's audio device name; "auto" lets mpv pick.
+    pub audio_device: String,
+    /// Whether lyrics missing on the server are looked up on LRCLIB.
+    pub lrclib: bool,
+    /// Whether the window is translucent where KWin can blur behind it.
+    pub translucent: bool,
 }
 
 impl Default for State {
@@ -25,6 +33,10 @@ impl Default for State {
             shuffle: false,
             repeat: "off".into(),
             source: String::new(),
+            replaygain: "album".into(),
+            audio_device: "auto".into(),
+            lrclib: true,
+            translucent: true,
         }
     }
 }
@@ -53,6 +65,16 @@ pub fn load() -> State {
             state.repeat
         } else {
             "off".into()
+        },
+        replaygain: if ["album", "track", "no"].contains(&state.replaygain.as_str()) {
+            state.replaygain
+        } else {
+            "album".into()
+        },
+        audio_device: if state.audio_device.is_empty() {
+            "auto".into()
+        } else {
+            state.audio_device
         },
         ..state
     }

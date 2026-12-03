@@ -35,6 +35,17 @@ ListView {
 
     readonly property real scrollY: contentY - originY
     readonly property real maxScrollY: Math.max(0, contentHeight - height)
+    // Your own playlists can be renamed by clicking the title.
+    readonly property bool canRename: album?.kind === "playlist" && album?.owner === Backend.username
+    property bool renaming: false
+    onAlbumChanged: renaming = false
+    function commitRename(name) {
+        renaming = false;
+        const n = name.trim();
+        if (n !== "" && n !== album.name)
+            Backend.renamePlaylist(album.id, n);
+    }
+
     // The header's back and forward arrows; Main keeps the history.
     property bool canGoBack: false
     property bool canGoForward: false
@@ -138,7 +149,8 @@ ListView {
                 readonly property int base: text.length > 34 ? 40 : (text.length > 18 ? 56 : 80)
                 width: parent.width
                 text: root.album?.name ?? ""
-                color: Theme.text
+                // Hidden while renaming; the TextInput inside takes its place.
+                color: root.renaming ? "transparent" : Theme.text
                 font.family: Theme.font
                 font.weight: Font.Black
                 font.letterSpacing: -1.5
@@ -155,6 +167,36 @@ ListView {
                     font.letterSpacing: -1.5
                     font.pixelSize: title.base
                     text: title.text
+                }
+                HoverHandler {
+                    enabled: root.canRename
+                    cursorShape: Qt.IBeamCursor
+                }
+                TapHandler {
+                    enabled: root.canRename && !root.renaming
+                    onTapped: root.renaming = true
+                }
+                // Renaming: the same text, editable, in place.
+                TextInput {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: root.renaming
+                    color: Theme.text
+                    selectionColor: Qt.alpha(root.accent, 0.5)
+                    font: title.font
+                    clip: true
+                    onVisibleChanged: {
+                        if (!visible)
+                            return;
+                        text = title.text;
+                        forceActiveFocus();
+                        selectAll();
+                    }
+                    Keys.onReturnPressed: root.commitRename(text)
+                    Keys.onEnterPressed: root.commitRename(text)
+                    Keys.onEscapePressed: root.renaming = false
+                    onActiveFocusChanged: if (!activeFocus && root.renaming) root.commitRename(text)
                 }
             }
             Row {
@@ -334,6 +376,8 @@ ListView {
             index: slot.index
             accent: root.accent
             wide: root.mixed
+            // In your own playlist a song's menu can remove it from there.
+            menuExtra: root.canRename ? { playlistId: root.album.id, index: slot.index } : ({})
             current: root.queued && slot.modelData.id === root.nowId
             playing: current && Backend.playing
             onPlay: current ? Backend.togglePause() : Backend.playAlbum(slot.index)

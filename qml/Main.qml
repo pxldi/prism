@@ -18,9 +18,12 @@ Window {
     // unless `translucent` is on.
     color: "transparent"
 
-    // Off while KWin's blur is not available on the owner's desktop: without
-    // blur the desktop would show through sharp.
-    readonly property bool translucent: false
+    // Only where KWin blurs behind the window: without blur the desktop
+    // would show through sharp. Checked once at startup; Settings can turn
+    // it off.
+    readonly property bool blurAvailable: Backend.windowBlurAvailable()
+    readonly property bool translucent: blurAvailable && Backend.translucentWindow
+    onTranslucentChanged: Backend.enableWindowBlur(translucent, windowRadius)
 
     // Playlists, liked albums and liked artists, newest first.
     readonly property var library: JSON.parse(Backend.libraryJson)
@@ -64,6 +67,21 @@ Window {
         Backend.openHome();
         visit({ view: "home" });
     }
+    function openLyrics() {
+        view = "lyrics";
+        visit({ view: "lyrics" });
+    }
+    // The player's lyrics button: open them, or go back to where you were.
+    function toggleLyrics() {
+        if (view === "lyrics" && historyIndex > 0)
+            back();
+        else if (view !== "lyrics")
+            openLyrics();
+    }
+    function openSettings() {
+        view = "settings";
+        visit({ view: "settings" });
+    }
     function openSearch() {
         view = "search";
         Qt.callLater(search.focusField);
@@ -79,10 +97,17 @@ Window {
     // visit, and where to scroll once it is there.
     property var travel: null
     property real leftAt: 0
+    // An edit reloads the page on screen (a song removed from a playlist):
+    // it comes back at this scroll position instead of the top.
+    property real keepScroll: -1
+    // Opening this playlist starts renaming it (Rename from a menu).
+    property string renameOnOpen: ""
 
     function scrollOf(view) {
         return view === "home" ? home.flickable.contentY
-             : view === "search" ? search.flickable.contentY : page.scrollY;
+             : view === "search" ? search.flickable.contentY
+             : view === "lyrics" ? lyricsPage.flickable.contentY
+             : view === "settings" ? settingsPage.flickable.contentY : page.scrollY;
     }
     function samePlace(a, b) {
         return a && b && a.view === b.view && (a.view !== "page" || (a.kind === b.kind && a.id === b.id));
@@ -110,7 +135,9 @@ Window {
             view = target.view;
             if (target.view === "home")
                 Backend.openHome();
-            const f = target.view === "home" ? home.flickable : search.flickable;
+            const f = target.view === "home" ? home.flickable
+                    : target.view === "lyrics" ? lyricsPage.flickable
+                    : target.view === "settings" ? settingsPage.flickable : search.flickable;
             Qt.callLater(() => f.contentY = Math.min(target.scroll ?? 0, Math.max(0, f.contentHeight - f.height)));
         }
     }
@@ -125,10 +152,11 @@ Window {
 
     Component.onCompleted: {
         if (translucent)
-            Backend.enableWindowBlur(true);
+            Backend.enableWindowBlur(true, windowRadius);
         Backend.windowShadow(26, !maximized);
     }
     onMaximizedChanged: Backend.windowShadow(26, !maximized)
+    onWindowRadiusChanged: if (translucent) Backend.enableWindowBlur(true, windowRadius)
 
     // Everything inside the rounded window shape.
     Item {
@@ -158,6 +186,7 @@ Window {
                 anchors.fill: parent
                 cornerRadius: window.windowRadius
                 style: window.backdropStyle
+                translucent: window.translucent
                 scroll: page.scrollY
                 colors: window.coverColors
                 animate: window.active
@@ -219,6 +248,40 @@ Window {
                 onOpen: (kind, id) => window.openPage(kind, id)
             }
 
+            SettingsPage {
+                id: settingsPage
+                x: page.x
+                width: page.width
+                height: window.height
+                visible: window.view === "settings"
+                topInset: window.margin + 10
+                bottomInset: window.playerHeight + window.playerBottom + (window.floating ? 24 : 0)
+                accent: Backend.accent
+                blurAvailable: window.blurAvailable
+                canGoBack: window.historyIndex > 0
+                canGoForward: window.historyIndex < window.history.length - 1
+                onGoBack: window.back()
+                onGoForward: window.forward()
+                onLogout: confirm.ask(qsTr("Log out?"),
+                    qsTr("Playback stops and the login is removed from your keyring."), qsTr("Log out"),
+                    () => Backend.logout())
+            }
+
+            LyricsPage {
+                id: lyricsPage
+                canGoBack: window.historyIndex > 0
+                canGoForward: window.historyIndex < window.history.length - 1
+                onGoBack: window.back()
+                onGoForward: window.forward()
+                x: page.x
+                width: page.width
+                height: window.height
+                visible: window.view === "lyrics"
+                topInset: window.margin + 10
+                bottomInset: window.playerHeight + window.playerBottom + (window.floating ? 24 : 0)
+                accent: Backend.accent
+            }
+
             SearchPage {
                 id: search
                 canGoBack: window.historyIndex > 0
@@ -261,6 +324,18 @@ Window {
                     window.leftAt = window.scrollOf(window.view);
             }
             function onAlbumJsonChanged() {
+                const keep = window.keepScroll;
+                window.keepScroll = -1;
+                if (keep >= 0 && window.album && window.samePlace(window.history[window.historyIndex],
+                        { view: "page", kind: window.album.kind, id: window.album.id })) {
+                    topBar.resetForNewPage();
+                    Qt.callLater(() => page.scrollTo(keep));
+                    return;
+                }
+                if (window.album?.id === window.renameOnOpen) {
+                    window.renameOnOpen = "";
+                    Qt.callLater(() => page.renaming = true);
+                }
                 const leftAt = window.leftAt;
                 window.view = "page";
                 page.opacity = 0;
@@ -352,6 +427,31 @@ Window {
             rightEdge: Math.min(windowButtons.x - 12, page.x + page.width - 24)
         }
 
+        // No login stored: the login page covers the app; the window
+        // buttons stay on top of it.
+        LoginPage {
+            anchors.fill: parent
+            visible: Backend.needsLogin
+            backdrop: scene
+            blurSource: sharedBlur
+            edge: window.edge
+            accent: Backend.accent
+            coverColors: window.coverColors
+        }
+
+        IconButton {
+            id: settingsButton
+            x: windowButtons.x - width - 8
+            y: windowButtons.y + (windowButtons.height - height) / 2
+            width: 36; height: 36
+            visible: !Backend.needsLogin
+            icon: Icons.settings
+            iconSize: 20
+            active: window.view === "settings"
+            activeColor: Backend.accent
+            onClicked: window.view === "settings" ? window.back() : window.openSettings()
+        }
+
         WindowButtons {
             id: windowButtons
             backdrop: scene
@@ -384,6 +484,8 @@ Window {
             accent: Backend.accent
             queueOpen: window.queueOpen
             onToggleQueue: window.queueOpen = !window.queueOpen
+            lyricsOpen: window.view === "lyrics"
+            onToggleLyrics: window.toggleLyrics()
         }
 
         QueuePanel {
@@ -404,7 +506,9 @@ Window {
         }
 
         ScrollBar {
-            flickable: window.view === "search" ? search.flickable : window.view === "home" ? home.flickable : page
+            flickable: window.view === "search" ? search.flickable : window.view === "home" ? home.flickable
+                     : window.view === "lyrics" ? lyricsPage.flickable
+                     : window.view === "settings" ? settingsPage.flickable : page
             x: page.x + page.width - width - (window.floating ? window.margin + 4 : 6)
             y: window.margin + topBar.barHeight + 8
             height: window.height - y - window.playerHeight - window.playerBottom - 16
@@ -554,6 +658,42 @@ Window {
         coverColors: window.coverColors
         library: window.library
         onOpenPage: (kind, id) => window.openPage(kind, id)
+        onPageEdited: window.keepScroll = page.scrollY
+        onRenamePlaylist: id => {
+            if (window.view === "page" && window.album?.id === id) {
+                page.renaming = true;
+            } else {
+                window.renameOnOpen = id;
+                window.openPage("playlist", id);
+            }
+        }
+        onDeletePlaylist: item => confirm.ask(qsTr("Delete %1?").arg(item.name),
+            qsTr("This deletes the playlist on your server. It cannot be undone."), qsTr("Delete"), () => {
+                if (window.view === "page" && window.album?.id === item.id)
+                    window.openHome();
+                Backend.deletePlaylist(item.id);
+            })
+    }
+    // A new login starts over at Home with a fresh history.
+    Connections {
+        target: Backend
+        function onNeedsLoginChanged() {
+            if (Backend.needsLogin)
+                return;
+            window.history = [];
+            window.historyIndex = -1;
+            window.openHome();
+        }
+    }
+    ConfirmDialog {
+        id: confirm
+        anchors.fill: parent
+        backdrop: scene
+        blurSource: sharedBlur
+        tintSource: window.panelTint
+        edge: window.edge
+        accent: Backend.accent
+        coverColors: window.coverColors
     }
     Connections {
         target: Menus
@@ -786,7 +926,46 @@ Window {
             case 4: log("queued 4th"); Backend.next(); break;
             case 5: log("after next"); Backend.addToPlaylist(JSON.parse(Backend.libraryJson).find(i => i.kind === "playlist").id,
                                                              "album", window.album.id); break;
-            case 6: console.log("menutest notice", Backend.notice); Qt.quit(); break;
+            case 6: console.log("menutest notice", Backend.notice);
+                    Backend.removeFromQueue(Backend.queueIndex + 2); break;
+            case 7: log("removed 3rd next"); Backend.moveInQueue(Backend.queueIndex + 1, Backend.queueIndex + 3); break;
+            case 8: log("moved 1st next to 3rd"); Backend.next(); break;
+            case 9: log("after next"); Backend.clearQueue(); break;
+            case 10: log("cleared"); Qt.quit(); break;
+            }
+        }
+    }
+
+    // PRISM_TEST_PLAYLIST: create a playlist from the album on screen, open
+    // it, remove its first song, rename it and delete it again. This writes
+    // to the real server and leaves nothing behind.
+    Timer {
+        id: playlistTest
+        property int step: 0
+        property string id
+        readonly property string name: "prism test (delete me)"
+        interval: 2500
+        repeat: true
+        running: Backend.testPlaylist && !Backend.busy && page.opacity === 1
+        function log(what) {
+            const mine = window.library.filter(i => i.kind === "playlist" && i.name.startsWith("prism test"));
+            console.log("playlisttest", what, "library:", JSON.stringify(mine.map(i => i.name)),
+                        "page:", window.album?.name, (window.album?.tracks ?? []).length, "notice:", Backend.notice);
+        }
+        onTriggered: {
+            switch (step++) {
+            case 0: log("start"); Backend.createPlaylist(name, "album", window.album.id); break;
+            case 1: {
+                log("created");
+                const p = window.library.find(i => i.kind === "playlist" && i.name === name);
+                id = p?.id ?? "";
+                window.openPage("playlist", id);
+                break;
+            }
+            case 2: log("opened"); window.keepScroll = page.scrollY; Backend.removeFromPlaylist(id, 0); break;
+            case 3: log("removed first"); Backend.renamePlaylist(id, "prism test renamed"); break;
+            case 4: log("renamed"); window.openHome(); Backend.deletePlaylist(id); break;
+            case 5: log("deleted"); Qt.quit(); break;
             }
         }
     }
@@ -880,7 +1059,19 @@ Window {
                 shotJump.start();
                 return;
             }
-            if (Backend.shotMenu !== "") {
+            if (Backend.shotMenu === "confirm") {
+                confirm.ask(qsTr("Delete %1?").arg(window.album.name),
+                            qsTr("This deletes the playlist on your server. It cannot be undone."), qsTr("Delete"), null);
+            } else if (Backend.shotMenu === "settings") {
+                window.openSettings();
+            } else if (Backend.shotMenu === "lyrics") {
+                window.openLyrics();
+            } else if (Backend.shotMenu === "rename") {
+                page.renaming = true;
+            } else if (Backend.shotMenu === "playlist") {
+                Menus.open("playlist", { id: window.album.id, name: window.album.name, owner: window.album.owner },
+                           page, 560, 300);
+            } else if (Backend.shotMenu !== "") {
                 const t = window.album?.tracks?.[2];
                 if (Backend.shotMenu === "album")
                     Menus.open("album", { id: window.album.id, name: window.album.name, artistId: window.album.artistId },

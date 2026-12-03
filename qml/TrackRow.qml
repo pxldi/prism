@@ -16,6 +16,9 @@ Item {
     // Shared with the column header in AlbumPage.
     readonly property real albumX: Math.round(width * 0.42)
     readonly property real addedX: width - 132 - 120
+    // Merged into the item the right-click menu gets (the playlist and
+    // place, so it can remove the song from there).
+    property var menuExtra: ({})
     // Play this track, or pause/resume it when it is the current one.
     signal play
 
@@ -245,8 +248,9 @@ Item {
         onDoubleClicked: mouse => { if (mouse.button === Qt.LeftButton) root.play(); }
         onClicked: mouse => {
             if (mouse.button === Qt.RightButton)
-                Menus.open("song", { id: root.track.id, name: root.track.title, artistId: root.track.artistId,
-                                     albumId: root.track.albumId, starred: root.track.starred }, root, mouse.x, mouse.y);
+                Menus.open("song", Object.assign({ id: root.track.id, name: root.track.title, artistId: root.track.artistId,
+                                                   albumId: root.track.albumId, starred: root.track.starred },
+                                                 root.menuExtra), root, mouse.x, mouse.y);
         }
     }
 }
