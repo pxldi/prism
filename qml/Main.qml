@@ -1147,6 +1147,11 @@ Window {
             if (Backend.shotMenu === "confirm") {
                 confirm.ask(qsTr("Delete %1?").arg(window.album.name),
                             qsTr("This deletes the playlist on your server. It cannot be undone."), qsTr("Delete"), null);
+            } else if (Backend.shotMenu === "sort") {
+                page.cycleSort("title");
+            } else if (Backend.shotMenu === "filter") {
+                page.filterOpen = true;
+                page.filter = "fred";
             } else if (Backend.shotMenu === "settings") {
                 window.openSettings();
             } else if (Backend.shotMenu === "lyrics") {

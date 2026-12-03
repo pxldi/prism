@@ -38,7 +38,6 @@ ListView {
     // Your own playlists can be renamed by clicking the title.
     readonly property bool canRename: album?.kind === "playlist" && album?.owner === Backend.username
     property bool renaming: false
-    onAlbumChanged: renaming = false
     function commitRename(name) {
         renaming = false;
         const n = name.trim();
@@ -56,7 +55,66 @@ ListView {
         contentY = originY + Math.max(0, Math.min(maxScrollY, y));
     }
 
-    model: album?.tracks ?? []
+    // Liked Songs and playlists can be sorted by a column and filtered by
+    // text. An empty sortKey keeps the page's own order. Each song keeps
+    // its place in that order as `pos`, which playback and "Remove from
+    // this playlist" go by.
+    readonly property bool sortable: liked || album?.kind === "playlist"
+    property string sortKey: ""
+    property bool sortDesc: false
+    property string filter: ""
+    property bool filterOpen: false
+    property string sortedFor: ""
+    onAlbumChanged: {
+        renaming = false;
+        if ((album?.id ?? "") === sortedFor)
+            return;
+        sortedFor = album?.id ?? "";
+        sortKey = "";
+        sortDesc = false;
+        filter = "";
+        filterOpen = false;
+    }
+    // A column click sorts up, the second down, the third back to the
+    // page's order.
+    function cycleSort(key) {
+        if (sortKey !== key) {
+            sortKey = key;
+            sortDesc = false;
+        } else if (!sortDesc) {
+            sortDesc = true;
+        } else {
+            sortKey = "";
+            sortDesc = false;
+        }
+    }
+    readonly property bool reordered: sortKey !== "" || filter.trim() !== ""
+    readonly property var tracks: {
+        const list = (album?.tracks ?? []).map((t, i) => Object.assign({ pos: i }, t));
+        if (!sortable || !reordered)
+            return list;
+        const f = filter.trim().toLowerCase();
+        let out = f === "" ? list
+            : list.filter(t => [t.title, t.artist, t.album].some(x => (x ?? "").toLowerCase().includes(f)));
+        if (sortKey !== "") {
+            const key = t => sortKey === "duration" ? t.duration
+                : sortKey === "added" ? (t.added ?? "") : (t[sortKey] ?? "").toLowerCase();
+            out = out.slice().sort((a, b) => {
+                const x = key(a), y = key(b);
+                return (x < y ? -1 : x > y ? 1 : 0) * (sortDesc ? -1 : 1);
+            });
+        }
+        return out;
+    }
+    // Plays what is shown, in the order shown.
+    function playFrom(i) {
+        if (reordered)
+            Backend.playPageOrder(JSON.stringify(tracks.map(t => t.pos)), i);
+        else
+            Backend.playAlbum(i);
+    }
+
+    model: tracks
     cacheBuffer: 600
     reuseItems: true
 
@@ -237,7 +295,7 @@ ListView {
                 scale: root.playScale
                 opacity: root.playOpacity
                 icon: root.queued && Backend.playing ? Icons.pause : Icons.play
-                onClicked: root.queued ? Backend.togglePause() : Backend.playAlbum(0)
+                onClicked: root.queued ? Backend.togglePause() : root.playFrom(0)
                 iconSize: 26
                 color: "#0b0b10"
                 hoverColor: "#0b0b10"
@@ -282,6 +340,57 @@ ListView {
                                                          artistId: root.album.artistId },
                                       moreButton, 0, moreButton.height)
             }
+            // Filter the list by title, artist or album.
+            IconButton {
+                visible: root.sortable
+                anchors.verticalCenter: parent.verticalCenter
+                icon: Icons.search
+                iconSize: 22
+                width: 44; height: 44
+                hoverBackground: "transparent"
+                active: root.filterOpen || root.filter !== ""
+                activeColor: root.accent
+                onClicked: {
+                    root.filterOpen = !root.filterOpen;
+                    if (root.filterOpen)
+                        Qt.callLater(() => filterInput.forceActiveFocus());
+                    else
+                        root.filter = "";
+                }
+            }
+            Rectangle {
+                visible: width > 1
+                anchors.verticalCenter: parent.verticalCenter
+                width: root.filterOpen ? 240 : 0
+                height: 38
+                radius: 19
+                color: Qt.rgba(1, 1, 1, 0.1)
+                clip: true
+                Behavior on width { NumberAnimation { duration: Theme.fast; easing.type: Easing.OutQuad } }
+                TextInput {
+                    id: filterInput
+                    anchors.fill: parent
+                    anchors.leftMargin: 16
+                    anchors.rightMargin: 16
+                    verticalAlignment: TextInput.AlignVCenter
+                    color: Theme.text
+                    selectionColor: Qt.alpha(root.accent, 0.5)
+                    font.family: Theme.font
+                    font.pixelSize: 14
+                    text: root.filter
+                    onTextChanged: root.filter = text
+                    Keys.onEscapePressed: { root.filter = ""; root.filterOpen = false; }
+                }
+                Text {
+                    anchors.left: filterInput.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: filterInput.text === ""
+                    text: qsTr("Find in this list")
+                    color: Theme.textFaint
+                    font.family: Theme.font
+                    font.pixelSize: 14
+                }
+            }
         }
 
         // Artists: a "Popular" heading instead of column titles.
@@ -315,33 +424,33 @@ ListView {
                 font.family: Theme.font
                 font.pixelSize: 14
             }
-            Text {
+            SortHead {
                 x: root.mixed ? 112 : 64
-                anchors.verticalCenter: parent.verticalCenter
-                text: qsTr("Title")
-                color: Theme.textDim
-                font.family: Theme.font
-                font.pixelSize: 14
+                label: qsTr("Title")
+                key: "title"
             }
-            Text {
+            SortHead {
                 x: Math.round(columns.width * 0.42)
-                anchors.verticalCenter: parent.verticalCenter
                 visible: columns.wide
-                text: qsTr("Album")
-                color: Theme.textDim
-                font.family: Theme.font
-                font.pixelSize: 14
+                label: qsTr("Album")
+                key: "album"
+            }
+            SortHead {
+                x: columns.width - 132 - 120
+                visible: columns.wide && root.liked
+                label: qsTr("Date added")
+                key: "added"
             }
             Text {
-                x: columns.width - 132 - 120
+                anchors.right: clockButton.left
                 anchors.verticalCenter: parent.verticalCenter
-                visible: columns.wide && root.liked
-                text: qsTr("Date added")
-                color: Theme.textDim
-                font.family: Theme.font
-                font.pixelSize: 14
+                visible: root.sortKey === "duration"
+                text: root.sortDesc ? "▼" : "▲"
+                color: root.accent
+                font.pixelSize: 10
             }
             IconButton {
+                id: clockButton
                 anchors.right: parent.right
                 anchors.rightMargin: 28
                 anchors.verticalCenter: parent.verticalCenter
@@ -349,6 +458,10 @@ ListView {
                 icon: Icons.clock
                 iconSize: 17
                 hoverBackground: "transparent"
+                enabled: root.sortable
+                active: root.sortKey === "duration"
+                activeColor: root.accent
+                onClicked: root.cycleSort("duration")
             }
             Rectangle {
                 anchors.bottom: parent.bottom
@@ -377,12 +490,12 @@ ListView {
             accent: root.accent
             wide: root.mixed
             // In your own playlist a song's menu can remove it from there.
-            menuExtra: root.canRename ? { playlistId: root.album.id, index: slot.index } : ({})
+            menuExtra: root.canRename ? { playlistId: root.album.id, index: slot.modelData.pos } : ({})
             // The playing song is marked wherever it shows, like Spotify,
             // not only on the page its queue came from.
             current: slot.modelData.id === root.nowId
             playing: current && Backend.playing
-            onPlay: current ? Backend.togglePause() : Backend.playAlbum(slot.index)
+            onPlay: current ? Backend.togglePause() : root.playFrom(slot.index)
         }
     }
 
@@ -436,5 +549,20 @@ ListView {
     function releaseCards(list) {
         return (list ?? []).map(r => ({ id: r.id, name: r.name, coverId: r.coverId,
                                         sub: [r.year, r.type].filter(x => x).join(" • ") }));
+    }
+
+    // A column title; in sortable lists a click sorts by it.
+    component SortHead: Text {
+        id: head
+        property string label
+        property string key
+        readonly property bool on: root.sortKey === key
+        anchors.verticalCenter: parent.verticalCenter
+        text: label + (on ? (root.sortDesc ? "  ▼" : "  ▲") : "")
+        color: on ? root.accent : (headHover.hovered && root.sortable ? Theme.text : Theme.textDim)
+        font.family: Theme.font
+        font.pixelSize: 14
+        HoverHandler { id: headHover; enabled: root.sortable; cursorShape: Qt.PointingHandCursor }
+        TapHandler { enabled: root.sortable; onTapped: root.cycleSort(head.key) }
     }
 }

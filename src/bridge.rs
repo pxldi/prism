@@ -191,6 +191,11 @@ pub mod qobject {
         #[qinvokable]
         fn play_album(self: Pin<&mut Backend>, index: i32);
 
+        /// Plays the page's songs in the order shown (sorted or filtered),
+        /// given as their places in the page's own order, from `index`.
+        #[qinvokable]
+        fn play_page_order(self: Pin<&mut Backend>, positions: &QString, index: i32);
+
         /// Shows the liked songs, newest like first.
         #[qinvokable]
         fn open_liked(self: Pin<&mut Backend>);
@@ -757,6 +762,14 @@ impl qobject::Backend {
 
     fn window_shadow(&self, radius: i32, enable: bool) {
         qobject::set_window_shadow(radius, enable);
+    }
+
+    fn play_page_order(self: Pin<&mut Self>, positions: &QString, index: i32) {
+        let Some(shown) = self.shown.as_ref() else { return };
+        let order: Vec<usize> = serde_json::from_str(&positions.to_string()).unwrap_or_default();
+        let entries: Vec<QueueEntry> = order.iter().filter_map(|&i| shown.entries.get(i).cloned()).collect();
+        let source = shown.id.clone();
+        self.play_entries(entries, index, source, None);
     }
 
     fn play_album(self: Pin<&mut Self>, index: i32) {
