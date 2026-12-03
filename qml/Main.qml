@@ -1006,6 +1006,33 @@ Window {
         }
     }
 
+    // PRISM_TEST_AUTOPLAY: play an album, jump to its last song and check
+    // that Autoplay appends similar songs and that they play; then start a
+    // radio. Saves the queue panel as autoplay.png in the working directory.
+    Timer {
+        property int step: 0
+        interval: 3000
+        repeat: true
+        running: Backend.testAutoplay && !Backend.busy && page.opacity === 1
+        function log(what) {
+            const q = JSON.parse(Backend.queueJson);
+            console.log("autoplaytest", what, "now", JSON.parse(Backend.nowJson)?.title, "index", Backend.queueIndex,
+                        "of", q.length, "autoplay", q.filter(e => e.autoplay).length,
+                        "next", q.slice(Backend.queueIndex + 1, Backend.queueIndex + 4).map(e => e.title + (e.autoplay ? "*" : "")).join(" | "));
+        }
+        onTriggered: {
+            const q = JSON.parse(Backend.queueJson);
+            switch (step++) {
+            case 0: Backend.playAlbum(0); window.queueOpen = true; break;
+            case 1: log("album"); Backend.playQueueIndex(q.length - 1); break;
+            case 2: log("at the last song"); window.contentItem.grabToImage(r => r.saveToFile("autoplay.png")); break;
+            case 3: Backend.next(); break;
+            case 4: log("after next"); Backend.startRadio("song", JSON.parse(Backend.nowJson).id); break;
+            case 5: log("radio"); Qt.quit(); break;
+            }
+        }
+    }
+
     // PRISM_TEST_SYNC: sync every 3 s, ignoring the 30 s pause, and log the
     // test playlists another instance makes.
     Timer {

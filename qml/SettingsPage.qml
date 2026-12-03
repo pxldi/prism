@@ -157,6 +157,13 @@ Item {
                 }
             }
 
+            Toggle {
+                label: qsTr("Autoplay: keep playing similar songs when the queue ends")
+                checked: Backend.autoplay
+                onToggled: Backend.setAutoplayEnabled(!Backend.autoplay)
+            }
+            Note { text: qsTr("Songs like the one playing are added from your library, so the music does not stop.") }
+
             Heading { text: qsTr("Lyrics") }
             Toggle {
                 label: qsTr("Look up lyrics the server does not have on LRCLIB")

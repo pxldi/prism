@@ -24,6 +24,8 @@ pub struct State {
     pub lrclib: bool,
     /// Whether the window is translucent where KWin can blur behind it.
     pub translucent: bool,
+    /// Whether similar songs follow when the queue runs out.
+    pub autoplay: bool,
 }
 
 impl Default for State {
@@ -37,6 +39,7 @@ impl Default for State {
             audio_device: "auto".into(),
             lrclib: true,
             translucent: true,
+            autoplay: true,
         }
     }
 }

@@ -56,7 +56,8 @@ GlassPanel {
             width: parent.width
             height: nextLabel.height
             visible: root.next.length > 0
-            Section { id: nextLabel; text: qsTr("Next up") }
+            // Only Autoplay's songs left: the heading says so itself.
+            Section { id: nextLabel; text: root.next[0]?.autoplay ? qsTr("Autoplay") : qsTr("Next up") }
             Text {
                 id: clear
                 anchors.right: parent.right
@@ -77,10 +78,23 @@ GlassPanel {
     // Dragging a coming song: where it would land, as a slot between rows
     // (0 = before the first), or -1.
     property int dropSlot: -1
-    readonly property int rowStep: 58
+    // Rows differ in height (the Autoplay heading sits in one), so the slot
+    // comes from the row under the pointer: its upper half means before it.
     function slotAt(sceneY) {
-        const y = list.mapFromItem(null, 0, sceneY).y + list.contentY - list.originY;
-        return Math.max(0, Math.min(root.next.length, Math.round(y / rowStep)));
+        const y = list.mapFromItem(null, 0, sceneY).y + list.contentY;
+        const i = list.indexAt(20, y);
+        if (i < 0)
+            return y < list.originY + 1 ? 0 : root.next.length;
+        const item = list.itemAtIndex(i);
+        return y - item.y < item.head + 28 ? i : i + 1;
+    }
+    function slotY(slot) {
+        if (slot < root.next.length) {
+            const item = list.itemAtIndex(slot);
+            return item ? item.y + item.head : list.originY;
+        }
+        const last = list.itemAtIndex(root.next.length - 1);
+        return last ? last.y + last.height : list.originY;
     }
     function drop(from, slot) {
         const fromLocal = from - root.current - 1;
@@ -110,6 +124,8 @@ GlassPanel {
             entry: modelData
             // Index in the whole queue.
             queueIndex: root.current + 1 + index
+            // The first song Autoplay added carries its heading.
+            heading: modelData.autoplay && index > 0 && !root.next[index - 1].autoplay ? qsTr("Autoplay") : ""
         }
 
         // The drop line.
@@ -121,7 +137,7 @@ GlassPanel {
             height: 2
             radius: 1
             color: root.accent
-            y: list.originY + root.dropSlot * root.rowStep - 2
+            y: root.dropSlot >= 0 ? root.slotY(root.dropSlot) - 2 : 0
             z: 10
         }
 
@@ -159,7 +175,14 @@ GlassPanel {
         property var entry: null
         property int queueIndex: 0
         property bool current: false
-        height: 56
+        property string heading
+        readonly property real head: heading !== "" ? 34 : 0
+        height: 56 + head
+
+        Section {
+            visible: row.heading !== ""
+            text: row.heading
+        }
 
         readonly property bool hovered: hover.hovered
         HoverHandler { id: hover; cursorShape: row.current ? Qt.ArrowCursor : Qt.PointingHandCursor }
@@ -193,6 +216,7 @@ GlassPanel {
 
         Rectangle {
             anchors.fill: parent
+            anchors.topMargin: row.head
             radius: Theme.radiusSmall
             color: row.hovered && !row.current ? Theme.hover : "transparent"
             Behavior on color { ColorAnimation { duration: Theme.fast } }
@@ -201,6 +225,7 @@ GlassPanel {
             id: thumb
             x: 8
             anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenterOffset: row.head / 2
             width: 40; height: 40
             source: {
                 void Backend.coversVersion;
@@ -216,6 +241,7 @@ GlassPanel {
             anchors.right: length.left
             anchors.rightMargin: 8
             anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenterOffset: row.head / 2
             spacing: 2
             Text {
                 width: parent.width
@@ -239,6 +265,7 @@ GlassPanel {
             anchors.right: parent.right
             anchors.rightMargin: 4
             anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenterOffset: row.head / 2
             width: 32; height: 32
             visible: row.hovered && !row.current
             icon: Icons.close
@@ -250,6 +277,7 @@ GlassPanel {
             anchors.right: parent.right
             anchors.rightMargin: 12
             anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenterOffset: row.head / 2
             visible: !(row.hovered && !row.current)
             text: Icons.duration(row.entry?.duration ?? 0)
             color: Theme.textDim
