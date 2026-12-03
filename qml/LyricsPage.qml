@@ -11,6 +11,11 @@ Item {
     property int bottomInset: 0
     property color accent
     readonly property alias flickable: list
+    // The back and forward arrows; Main keeps the history.
+    property bool canGoBack: false
+    property bool canGoForward: false
+    signal goBack
+    signal goForward
 
     readonly property var now: JSON.parse(Backend.nowJson)
     readonly property var lyrics: JSON.parse(Backend.lyricsJson)
@@ -44,8 +49,12 @@ Item {
         if (current < 0 || Date.now() - handScrolled < 4000)
             return;
         const item = list.itemAtIndex(current);
-        if (!item)
-            return list.positionViewAtIndex(current, ListView.Center);
+        if (!item) {
+            // Not created yet (far away): jump near it first.
+            list.positionViewAtIndex(current, ListView.Beginning);
+            list.contentY = Math.max(list.originY, list.contentY - list.height * 0.32);
+            return;
+        }
         const target = Math.max(list.originY, Math.min(item.y - list.height * 0.32,
                                                        list.originY + list.contentHeight - list.height));
         steering = true;
@@ -68,12 +77,23 @@ Item {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         model: root.lines
-        onContentYChanged: if (!root.steering) root.handScrolled = Date.now()
+        // Only the wheel counts as scrolling by hand; layout changes move
+        // contentY too.
+        onContentYChanged: if (!root.steering && (scroller.tracking || scroller.spring || scroller.gliding))
+                               root.handScrolled = Date.now()
 
         header: Column {
             width: list.width
-            topPadding: root.topInset + 40
+            topPadding: root.topInset
             bottomPadding: 28
+            NavArrows {
+                x: 24
+                bottomPadding: 28
+                canGoBack: root.canGoBack
+                canGoForward: root.canGoForward
+                onGoBack: root.goBack()
+                onGoForward: root.goForward()
+            }
             Text {
                 x: 48
                 width: parent.width - 96
@@ -109,53 +129,65 @@ Item {
             }
         }
 
-        delegate: Text {
+        // ListView ignores a delegate's x, so the text sits in a wrapper.
+        delegate: Item {
             id: line
             required property var modelData
             required property int index
             readonly property bool sung: root.synced && index < root.current
             readonly property bool active: index === root.current
-            x: 48
-            width: list.width - 96
-            topPadding: 7
-            bottomPadding: 7
-            text: modelData.text === "" ? "♪" : modelData.text
-            color: !root.synced || active ? Theme.text : sung ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(1, 1, 1, 0.3)
-            Behavior on color { ColorAnimation { duration: 220 } }
-            font.family: Theme.font
-            font.pixelSize: root.synced ? 30 : 24
-            font.weight: Font.Black
-            font.letterSpacing: -0.4
-            wrapMode: Text.WordWrap
-            lineHeight: 1.1
-            HoverHandler {
-                enabled: root.synced
-                cursorShape: Qt.PointingHandCursor
-            }
-            TapHandler {
-                enabled: root.synced && Backend.duration > 0
-                onTapped: {
-                    root.handScrolled = 0;
-                    Backend.seek(line.modelData.ms / 1000 / Backend.duration);
+            width: list.width
+            height: lineText.height
+            Text {
+                id: lineText
+                x: 48
+                width: parent.width - 96
+                topPadding: 7
+                bottomPadding: 7
+                text: line.modelData.text === "" ? "♪" : line.modelData.text
+                color: !root.synced || line.active ? Theme.text
+                     : line.sung ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(1, 1, 1, 0.3)
+                Behavior on color { ColorAnimation { duration: 220 } }
+                font.family: Theme.font
+                font.pixelSize: root.synced ? 30 : 24
+                font.weight: Font.Black
+                font.letterSpacing: -0.4
+                wrapMode: Text.WordWrap
+                lineHeight: 1.1
+                HoverHandler {
+                    enabled: root.synced
+                    cursorShape: Qt.PointingHandCursor
+                }
+                TapHandler {
+                    enabled: root.synced && Backend.duration > 0
+                    onTapped: {
+                        root.handScrolled = 0;
+                        Backend.seek(line.modelData.ms / 1000 / Backend.duration);
+                    }
                 }
             }
         }
 
-        footer: Text {
-            x: 48
-            width: list.width - 96
-            topPadding: 32
-            bottomPadding: root.bottomInset + 48
-            visible: root.lines.length > 0
-            text: root.lyrics?.source === "lrclib" ? qsTr("Lyrics from LRCLIB") : qsTr("Lyrics from your server")
-            color: Theme.textFaint
-            font.family: Theme.font
-            font.pixelSize: 13
+        footer: Item {
+            width: list.width
+            height: credit.height
+            Text {
+                id: credit
+                x: 48
+                width: parent.width - 96
+                topPadding: 32
+                bottomPadding: root.bottomInset + 48
+                visible: root.lines.length > 0
+                text: root.lyrics?.source === "lrclib" ? qsTr("Lyrics from LRCLIB") : qsTr("Lyrics from your server")
+                color: Theme.textFaint
+                font.family: Theme.font
+                font.pixelSize: 13
+            }
         }
     }
 
     Item {
         anchors.fill: list
-        SmoothScroll { flickable: list }
+        SmoothScroll { id: scroller; flickable: list }
     }
 }

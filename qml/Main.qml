@@ -239,6 +239,10 @@ Window {
 
             LyricsPage {
                 id: lyricsPage
+                canGoBack: window.historyIndex > 0
+                canGoForward: window.historyIndex < window.history.length - 1
+                onGoBack: window.back()
+                onGoForward: window.forward()
                 x: page.x
                 width: page.width
                 height: window.height
