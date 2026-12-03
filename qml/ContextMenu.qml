@@ -57,6 +57,8 @@ Item {
         if (k !== "song")
             play.push(entry(qsTr("Play"), Icons.play, () => Backend.playItem(k, it.id)));
         play.push(entry(qsTr("Play next"), Icons.playNext, () => Backend.queueItem(k, it.id, true)));
+        if (k === "song" || k === "artist")
+            play.push(entry(qsTr("Start radio"), Icons.radio, () => Backend.startRadio(k, it.id)));
         play.push(entry(qsTr("Add to queue"), Icons.queue, () => Backend.queueItem(k, it.id, false)));
 
         const keep = [];
