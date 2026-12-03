@@ -502,6 +502,8 @@ Window {
         PlayerBar {
             backdrop: scene
             blurSource: sharedBlur
+            sharpSource: sceneCapture
+            liquid: Backend.pillGlass !== "classic"
             tintSource: window.panelTint
             edge: window.edge
             coverColors: window.coverColors
