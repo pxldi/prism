@@ -425,19 +425,20 @@ Window {
         }
     }
 
-    // PRISM_TEST_SCROLL: send eight quick wheel notches down, log the
-    // scroll position every frame, quit. Used to check scrolling for jumps.
+    // PRISM_TEST_SCROLL: the same pattern as the Spotify recording: one
+    // notch, a pause, then five quick notches. Logs the scroll position every
+    // frame, then quits.
     Timer {
         id: scrollTest
-        property int sent: 0
+        property int tick: 0
         interval: 60
         repeat: true
         running: Backend.testScroll && !Backend.busy && page.opacity === 1
         onTriggered: {
-            if (sent < 8) {
+            if (tick === 0 || (tick >= 12 && tick < 17))
                 pageScroll.notch(-120);
-                sent++;
-            } else if (!pageScroll.tracking) {
+            tick++;
+            if (tick > 30) {
                 stop();
                 Qt.quit();
             }
@@ -479,6 +480,38 @@ Window {
             case 7: Qt.quit(); break;
             default: s();
             }
+        }
+    }
+
+    // PRISM_FRAMELOG=1: one line per rendered frame with its duration, the
+    // scroll position and the top bar's state, to find dropped frames on a
+    // real screen. Keeps the window rendering every frame while on.
+    FrameAnimation {
+        running: Backend.frameLog
+        onTriggered: console.log("frame", (elapsedTime * 1000).toFixed(1), (frameTime * 1000).toFixed(2),
+            page.scrollY.toFixed(1), topBar.past ? 1 : 0, topBar.dock.toFixed(3),
+            (window.screen?.refreshRate ?? 0).toFixed(1))
+    }
+
+    // PRISM_TEST_ROWS: time creating 100 track rows (album and liked kind),
+    // to find what makes a row expensive to scroll into view.
+    Component { id: rowBench; TrackRow { index: 0 } }
+    Timer {
+        interval: 300
+        running: Backend.testRows && !Backend.busy && page.opacity === 1
+        onTriggered: {
+            const tracks = window.album.tracks;
+            for (const wide of [false, true]) {
+                const made = [];
+                const t0 = Date.now();
+                for (let i = 0; i < 100; i++)
+                    made.push(rowBench.createObject(frame, { track: tracks[i % tracks.length], wide: wide,
+                        width: 900, y: -200, accent: Backend.accent }));
+                const t1 = Date.now();
+                console.log("rowbench wide", wide, ((t1 - t0) / 100).toFixed(3), "ms per row");
+                made.forEach(o => o.destroy());
+            }
+            Qt.quit();
         }
     }
 

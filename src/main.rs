@@ -14,6 +14,7 @@ fn main() {
     match std::env::args().nth(1).as_deref() {
         Some("login") => exit_with(cli::login()),
         Some("check") => exit_with(cli::check()),
+        Some("api") => exit_with(cli::api(&std::env::args().skip(2).collect::<Vec<_>>())),
         _ => run_gui(),
     }
 }
@@ -32,6 +33,14 @@ fn run_gui() {
     if std::env::var_os("QSG_USE_SIMPLE_ANIMATION_DRIVER").is_none() {
         // SAFETY: runs before Qt or any other thread starts.
         unsafe { std::env::set_var("QSG_USE_SIMPLE_ANIMATION_DRIVER", "1") };
+    }
+    // Vulkan instead of Qt's default OpenGL ES. On the owner's NVIDIA card
+    // under KWin, frames took well under 1 ms of CPU and 0.25 ms of GPU, yet
+    // some still missed the 144 Hz deadline; frame pacing through EGL is the
+    // part left. QSG_RHI_BACKEND still picks another backend.
+    if std::env::var_os("QSG_RHI_BACKEND").is_none() {
+        // SAFETY: runs before Qt or any other thread starts.
+        unsafe { std::env::set_var("QSG_RHI_BACKEND", "vulkan") };
     }
     bridge::qobject::use_alpha_buffer();
     let mut app = QGuiApplication::new();

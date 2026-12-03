@@ -69,3 +69,22 @@ fn prompt(label: &str, default: Option<&str>) -> Result<String, String> {
         (false, _) => Ok(line.to_string()),
     }
 }
+
+/// `prism api <method> [key=value ...]`: prints the server's answer, for
+/// looking at what a server returns. Only `get*` methods, so it cannot
+/// change anything on the server.
+pub fn api(args: &[String]) -> Result<(), String> {
+    let method = args.first().ok_or("usage: prism api <method> [key=value ...]")?;
+    if !method.starts_with("get") {
+        return Err("only get* methods".into());
+    }
+    let pairs: Vec<(String, String)> = args[1..]
+        .iter()
+        .filter_map(|a| a.split_once('=').map(|(k, v)| (k.to_string(), v.to_string())))
+        .collect();
+    let params: Vec<(&str, &str)> = pairs.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let creds = credentials::load()?.ok_or("no login stored, run `prism login`")?;
+    let value = Client::new(creds).raw(method, &params)?;
+    println!("{}", serde_json::to_string_pretty(&value).unwrap_or_default());
+    Ok(())
+}

@@ -16,6 +16,7 @@ fn main() {
         "qml/MeshGradient.qml",
         "qml/IconButton.qml",
         "qml/RoundImage.qml",
+        "qml/SvgIcon.qml",
         "qml/TopBar.qml",
         "qml/WindowButtons.qml",
         "qml/ResizeEdges.qml",

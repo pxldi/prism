@@ -56,6 +56,8 @@ pub mod qobject {
         #[qproperty(i32, shot_scroll_from)]
         #[qproperty(bool, test_scroll)]
         #[qproperty(bool, test_play)]
+        #[qproperty(bool, frame_log)]
+        #[qproperty(bool, test_rows)]
         #[qproperty(i32, window_width)]
         #[qproperty(i32, window_height)]
         // Playback
@@ -137,6 +139,8 @@ pub struct BackendRust {
     shot_scroll_from: i32,
     test_scroll: bool,
     test_play: bool,
+    frame_log: bool,
+    test_rows: bool,
     window_width: i32,
     window_height: i32,
     playing: bool,
@@ -202,6 +206,8 @@ impl Default for BackendRust {
             shot_scroll_from: -1,
             test_scroll: std::env::var_os("PRISM_TEST_SCROLL").is_some(),
             test_play: std::env::var_os("PRISM_TEST_PLAY").is_some(),
+            frame_log: std::env::var_os("PRISM_FRAMELOG").is_some(),
+            test_rows: std::env::var_os("PRISM_TEST_ROWS").is_some(),
             window_width: 1440,
             window_height: 900,
             playing: false,
@@ -654,7 +660,10 @@ fn load_library() -> Result<Library, String> {
                         .iter()
                         .map(|a| {
                             let id = a.cover_art.as_deref()?;
-                            covers::get(client, id, 128).ok().map(|p| covers::file_url(&p))
+                            let path = covers::get(client, id, 128).ok()?;
+                            // Shown at 48 px with 6 px corners.
+                            let thumb = covers::rounded_thumb(&path, 96, 12.0).unwrap_or(path);
+                            Some(covers::file_url(&thumb))
                         })
                         .collect::<Vec<_>>()
                 })
@@ -731,7 +740,7 @@ fn load_liked(client: &Client) -> Result<(String, palette::Palette, Shown), Stri
     let mut ids: Vec<&str> = songs.iter().filter_map(|s| s.cover_art.as_deref()).collect();
     ids.sort_unstable();
     ids.dedup();
-    let fetched: Vec<(String, Option<String>)> = std::thread::scope(|scope| {
+    let fetched: Vec<(String, (Option<String>, Option<String>))> = std::thread::scope(|scope| {
         let chunks: Vec<_> = ids.chunks(ids.len().div_ceil(4).max(1)).collect();
         let handles: Vec<_> = chunks
             .into_iter()
@@ -740,8 +749,13 @@ fn load_liked(client: &Client) -> Result<(String, palette::Palette, Shown), Stri
                     chunk
                         .iter()
                         .map(|id| {
-                            let url = covers::get(client, id, 128).ok().map(|p| covers::file_url(&p));
-                            (id.to_string(), url)
+                            let path = covers::get(client, id, 128).ok();
+                            let url = path.as_ref().map(|p| covers::file_url(p));
+                            // Rows show it at 40 px with 6 px corners.
+                            let thumb = path
+                                .and_then(|p| covers::rounded_thumb(&p, 80, 12.0).ok())
+                                .map(|p| covers::file_url(&p));
+                            (id.to_string(), (url, thumb))
                         })
                         .collect::<Vec<_>>()
                 })
@@ -749,10 +763,12 @@ fn load_liked(client: &Client) -> Result<(String, palette::Palette, Shown), Stri
             .collect();
         handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
     });
-    let cover_of = |s: &Song| -> Option<String> {
+    let lookup = |s: &Song| {
         let id = s.cover_art.as_deref()?;
-        fetched.iter().find(|(c, _)| c == id).and_then(|(_, url)| url.clone())
+        fetched.iter().find(|(c, _)| c == id).map(|(_, urls)| urls.clone())
     };
+    let cover_of = |s: &Song| lookup(s).and_then(|(url, _)| url);
+    let thumb_of = |s: &Song| lookup(s).and_then(|(_, thumb)| thumb);
 
     // The page takes its colors from the most recently liked song.
     let pal = songs
@@ -768,7 +784,7 @@ fn load_liked(client: &Client) -> Result<(String, palette::Palette, Shown), Stri
         .map(|s| {
             json!({
                 "id": s.id, "title": s.title, "artist": s.artist,
-                "album": s.album, "albumId": s.album_id, "cover": cover_of(s),
+                "album": s.album, "albumId": s.album_id, "cover": cover_of(s), "thumb": thumb_of(s),
                 "duration": s.duration, "format": s.suffix.as_deref().map(str::to_uppercase),
                 "starred": true, "added": s.starred,
             })

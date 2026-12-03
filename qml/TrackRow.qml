@@ -51,50 +51,60 @@ Item {
             opacity: root.hovered ? 0 : 1
             Behavior on opacity { NumberAnimation { duration: Theme.fast } }
         }
-        // The current track shows level bars instead of its number.
-        Row {
+        // The current track shows level bars instead of its number. Made
+        // only for that row: every object here is paid for each time a row
+        // scrolls into view.
+        Loader {
             anchors.centerIn: parent
-            visible: root.current
-            spacing: 2
+            active: root.current
             opacity: root.hovered ? 0 : 1
             Behavior on opacity { NumberAnimation { duration: Theme.fast } }
-            Repeater {
-                model: [0.55, 1.0, 0.75]
-                Rectangle {
-                    required property real modelData
-                    anchors.bottom: parent.bottom
-                    width: 3
-                    height: 14 * modelData
-                    radius: 1.5
-                    color: root.accent
+            sourceComponent: Row {
+                spacing: 2
+                Repeater {
+                    model: [0.55, 1.0, 0.75]
+                    Rectangle {
+                        required property real modelData
+                        anchors.bottom: parent.bottom
+                        width: 3
+                        height: 14 * modelData
+                        radius: 1.5
+                        color: root.accent
+                    }
                 }
             }
         }
-        IconButton {
+        // The play button exists only while the row is hovered.
+        Loader {
             anchors.centerIn: parent
-            width: 32; height: 32
-            icon: root.playing ? Icons.pause : Icons.play
-            iconSize: 16
-            onClicked: root.play()
-            color: Theme.text
-            hoverBackground: "transparent"
-            opacity: root.hovered ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+            active: root.hovered
+            sourceComponent: IconButton {
+                width: 32; height: 32
+                icon: root.playing ? Icons.pause : Icons.play
+                iconSize: 16
+                onClicked: root.play()
+                color: Theme.text
+                hoverBackground: "transparent"
+            }
         }
     }
 
-    Item {
+    // Liked rows only: the cover, already rounded on disk (covers.rs), so
+    // the row needs no shader. Album rows do not build it at all.
+    Loader {
         id: thumb
         anchors.left: numberCol.right
         anchors.leftMargin: root.wide ? 12 : 0
         anchors.verticalCenter: parent.verticalCenter
         width: root.wide ? 40 : 0
         height: 40
-        visible: root.wide
-        RoundImage {
-            anchors.fill: parent
-            radius: 6
-            source: root.wide ? (root.track.cover ?? "") : ""
+        active: root.wide
+        sourceComponent: Image {
+            source: root.track.thumb ?? ""
+            sourceSize: Qt.size(80, 80)
+            asynchronous: true
+            smooth: true
+            mipmap: true
         }
     }
 
@@ -176,7 +186,9 @@ Item {
         }
     }
 
-    IconButton {
+    // Heart as an image icon: it is visible on every liked row, and a Shape
+    // per row made scrolling into new rows drop frames.
+    Item {
         id: heart
         anchors.right: durationText.left
         anchors.rightMargin: 16
@@ -186,14 +198,21 @@ Item {
             const changes = JSON.parse(Backend.starChanges);
             return root.track.id in changes ? changes[root.track.id] : !!root.track.starred;
         }
-        icon: liked ? Icons.heart : Icons.heartOutline
-        iconSize: 17
-        color: liked ? root.accent : Theme.textDim
-        hoverColor: liked ? Qt.lighter(root.accent, 1.15) : Theme.text
-        hoverBackground: "transparent"
         opacity: liked || root.hovered ? 1 : 0
-        onClicked: Backend.toggleStar(root.track.id)
         Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+
+        SvgIcon {
+            anchors.centerIn: parent
+            size: 17
+            path: heart.liked ? Icons.heart : Icons.heartOutline
+            color: heart.liked ? (heartTap.hovered ? Qt.lighter(root.accent, 1.15) : root.accent)
+                               : (heartTap.hovered ? Theme.text : Theme.textDim)
+            scale: heartTap.pressed ? 0.9 : 1
+            Behavior on scale { NumberAnimation { duration: Theme.fast } }
+        }
+        HoverHandler { id: heartTap; cursorShape: Qt.PointingHandCursor
+            readonly property bool pressed: heartPress.pressed }
+        TapHandler { id: heartPress; onTapped: Backend.toggleStar(root.track.id) }
     }
 
     Text {

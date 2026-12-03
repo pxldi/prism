@@ -141,6 +141,11 @@ impl Client {
         Ok(inner)
     }
 
+    /// Raw response of any read-only method, for `prism api`.
+    pub fn raw(&self, method: &str, params: &[(&str, &str)]) -> Result<Value, String> {
+        self.call(method, params)
+    }
+
     pub fn ping(&self) -> Result<(), String> {
         self.call("ping", &[]).map(|_| ())
     }
