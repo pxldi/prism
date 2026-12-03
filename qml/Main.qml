@@ -62,11 +62,60 @@ Window {
     function openHome() {
         view = "home";
         Backend.openHome();
+        visit({ view: "home" });
     }
     function openSearch() {
         view = "search";
         Qt.callLater(search.focusField);
+        visit({ view: "search" });
     }
+
+    // Back and forward. Each place is { view, kind, id, scroll }. Pages are
+    // recorded when their JSON arrives, so links that call Backend directly
+    // (artist names, album links) count too.
+    property var history: []
+    property int historyIndex: -1
+    // Set while back or forward loads a page, so its arrival is not a new
+    // visit, and where to scroll once it is there.
+    property var travel: null
+    property real leftAt: 0
+
+    function scrollOf(view) {
+        return view === "home" ? home.flickable.contentY
+             : view === "search" ? search.flickable.contentY : page.scrollY;
+    }
+    function samePlace(a, b) {
+        return a && b && a.view === b.view && (a.view !== "page" || (a.kind === b.kind && a.id === b.id));
+    }
+    // `leftAt`: the scroll of the place being left, when it is already gone
+    // from the screen.
+    function visit(place, leftAt) {
+        if (samePlace(history[historyIndex], place))
+            return;
+        if (historyIndex >= 0)
+            history[historyIndex].scroll = leftAt ?? scrollOf(history[historyIndex].view);
+        history = history.slice(0, historyIndex + 1).concat([place]);
+        historyIndex = history.length - 1;
+    }
+    function go(step) {
+        const target = history[historyIndex + step];
+        if (!target)
+            return;
+        history[historyIndex].scroll = scrollOf(history[historyIndex].view);
+        historyIndex += step;
+        if (target.view === "page") {
+            travel = target;
+            openPage(target.kind, target.id);
+        } else {
+            view = target.view;
+            if (target.view === "home")
+                Backend.openHome();
+            const f = target.view === "home" ? home.flickable : search.flickable;
+            Qt.callLater(() => f.contentY = Math.min(target.scroll ?? 0, Math.max(0, f.contentHeight - f.height)));
+        }
+    }
+    function back() { go(-1); }
+    function forward() { go(1); }
 
     // The queue panel on the right; the page makes room for it.
     property bool queueOpen: false
@@ -193,12 +242,31 @@ Window {
         // has to feel snappy. Covers fade in by themselves when they arrive.
         Connections {
             target: Backend
+            // The new model resets the list to the top before this runs, so
+            // the scroll of the page being left is taken when loading starts.
+            function onBusyChanged() {
+                if (Backend.busy)
+                    window.leftAt = window.scrollOf(window.view);
+            }
             function onAlbumJsonChanged() {
+                const leftAt = window.leftAt;
                 window.view = "page";
                 page.opacity = 0;
                 topBar.resetForNewPage();
                 page.scrollTo(0);
                 enter.restart();
+                const a = window.album;
+                if (!a)
+                    return;
+                const place = { view: "page", kind: a.kind, id: a.id };
+                const travel = window.travel;
+                window.travel = null;
+                if (window.samePlace(travel, place)) {
+                    if (travel.scroll > 0)
+                        Qt.callLater(() => page.scrollTo(travel.scroll));
+                } else {
+                    window.visit(place, leftAt);
+                }
             }
         }
         ParallelAnimation {
@@ -474,6 +542,27 @@ Window {
         onActivated: Backend.previous()
     }
 
+    // Back and forward: the keyboard keys, Alt+arrows, and the mouse's side
+    // buttons anywhere in the window.
+    // StandardKey.Back is Alt+Left on Plasma; naming both would register
+    // the key twice, which Qt treats as ambiguous and then ignores.
+    Shortcut {
+        sequences: ["Alt+Left", "Back"]
+        onActivated: window.back()
+    }
+    Shortcut {
+        sequences: ["Alt+Right", "Forward"]
+        onActivated: window.forward()
+    }
+    Item {
+        anchors.fill: parent
+        TapHandler {
+            acceptedButtons: Qt.BackButton | Qt.ForwardButton
+            gesturePolicy: TapHandler.WithinBounds
+            onTapped: (point, button) => button === Qt.BackButton ? window.back() : window.forward()
+        }
+    }
+
     Shortcut {
         sequence: "Ctrl+B"
         onActivated: {
@@ -616,11 +705,23 @@ Window {
         interval: 900
         repeat: true
         running: Backend.testSwitch && !Backend.busy && page.opacity === 1
+        function log() {
+            console.log("historytest", window.view, window.album?.kind, window.album?.name,
+                        "scroll", Math.round(window.scrollOf(window.view)),
+                        "at", window.historyIndex, "of", window.history.length);
+        }
         onTriggered: {
             switch (step++) {
             case 0: page.scrollTo(700); break;
             case 1: console.log("switchtest docked", topBar.dock.toFixed(2)); switchLog.restart(); Backend.openLiked(); break;
-            case 3: Qt.quit(); break;
+            // Then history: back to the album at its scroll, forward to the
+            // liked songs at theirs, home, and back again.
+            case 2: page.scrollTo(1500); break;
+            case 3: log(); window.back(); break;
+            case 4: log(); window.forward(); break;
+            case 5: log(); window.openHome(); break;
+            case 6: log(); window.back(); break;
+            case 7: log(); Qt.quit(); break;
             }
         }
     }
