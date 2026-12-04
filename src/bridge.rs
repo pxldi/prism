@@ -12,6 +12,7 @@ use serde_json::json;
 use crate::mpris::{Command, Mpris, Update};
 use crate::playback::{Report, Session};
 use crate::player::{Player, PlayerEvent};
+use crate::runner::Runner;
 use crate::subsonic::{Client, Song};
 use crate::tray::{self, Tray};
 use crate::{covers, credentials, palette, state};
@@ -571,6 +572,7 @@ pub struct BackendRust {
     paused: bool,
     mpris: Option<Mpris>,
     tray: Option<Tray>,
+    runner: Option<Runner>,
     /// Where the last seek went and when. Until mpv reports a position near
     /// it, older positions from the poll are dropped, or the bar would jump
     /// back to the old time for a moment.
@@ -727,6 +729,7 @@ impl Default for BackendRust {
             paused: false,
             mpris: None,
             tray: None,
+            runner: None,
             seek_target: None,
             pending_seek: None,
         }
@@ -775,6 +778,23 @@ impl cxx_qt::Initialize for qobject::Backend {
         if self.tray_icon {
             self.as_mut().start_tray();
         }
+        // KRunner's search; tests and screenshots leave the name to the
+        // running app.
+        if std::env::var_os("PRISM_SHOT").is_none() {
+            let qt = self.qt_thread();
+            let runner = Runner::spawn(move |r| {
+                qt.queue(move |this| {
+                    let (kind, id) = (QString::from(&r.kind), QString::from(&r.id));
+                    match r.action.as_str() {
+                        "next" => this.queue_item(&kind, &id, true),
+                        "queue" => this.queue_item(&kind, &id, false),
+                        _ => this.play_item(&kind, &id),
+                    }
+                })
+                .ok();
+            });
+            self.as_mut().rust_mut().runner = Some(runner);
+        }
         self.refresh();
     }
 }
@@ -801,6 +821,9 @@ impl qobject::Backend {
                     this.as_mut().rust_mut().reports = Some(reports);
                     this.as_mut().set_username(QString::from(client.username()));
                     this.as_mut().set_server_url(QString::from(client.server_url()));
+                    if let Some(runner) = this.runner.as_ref() {
+                        runner.set_client(Some(client.clone()));
+                    }
                     this.as_mut().rust_mut().client = Some(client);
                     this.as_mut().restore_queue();
                     this.as_mut().set_library_json(QString::from(&library));
@@ -1831,6 +1854,9 @@ impl qobject::Backend {
             player.stop();
         }
         let mut rust = self.as_mut().rust_mut();
+        if let Some(runner) = rust.runner.as_ref() {
+            runner.set_client(None);
+        }
         rust.client = None;
         rust.reports = None;
         rust.queue.clear();
