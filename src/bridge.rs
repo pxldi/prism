@@ -70,6 +70,7 @@ pub mod qobject {
         #[qproperty(bool, test_playlist)]
         #[qproperty(bool, test_drag)]
         #[qproperty(bool, test_notify)]
+        #[qproperty(bool, test_mini)]
         #[qproperty(bool, test_sync)]
         #[qproperty(bool, test_autoplay)]
         /// PRISM_TEST_ARTIST: artist ids to open in turn, comma-separated.
@@ -442,6 +443,7 @@ pub struct BackendRust {
     test_playlist: bool,
     test_drag: bool,
     test_notify: bool,
+    test_mini: bool,
     test_sync: bool,
     test_autoplay: bool,
     test_artists: QString,
@@ -592,6 +594,7 @@ impl Default for BackendRust {
             test_playlist: std::env::var_os("PRISM_TEST_PLAYLIST").is_some(),
             test_drag: std::env::var_os("PRISM_TEST_DRAG").is_some(),
             test_notify: std::env::var_os("PRISM_TEST_NOTIFY").is_some(),
+            test_mini: std::env::var_os("PRISM_TEST_MINI").is_some(),
             test_sync: std::env::var_os("PRISM_TEST_SYNC").is_some(),
             test_autoplay: std::env::var_os("PRISM_TEST_AUTOPLAY").is_some(),
             test_artists: QString::from(&std::env::var("PRISM_TEST_ARTIST").unwrap_or_default()),
