@@ -11,6 +11,7 @@ mod player;
 mod spectrum;
 mod state;
 mod subsonic;
+mod tray;
 
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QUrl};
 

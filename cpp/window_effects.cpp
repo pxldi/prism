@@ -227,26 +227,13 @@ void use_alpha_buffer()
     QGuiApplication::setDesktopFileName(QStringLiteral("dev.pxldi.prism"));
 }
 
-void keep_above(const QString &caption, bool above, bool place)
+namespace {
+
+// Runs a one-off KWin script on prism's windows.
+void run_kwin_script(const QString &name, const QString &script)
 {
-    const QString name = QStringLiteral("prism-keep-above");
     const QString path = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation)
-                         + QStringLiteral("/prism-keep-above.js");
-    QString quoted = caption;
-    quoted.replace(QLatin1Char('\\'), QStringLiteral("\\\\")).replace(QLatin1Char('"'), QStringLiteral("\\\""));
-    const QString script = QStringLiteral(
-        "for (const w of workspace.windowList()) {\n"
-        "    if (w.resourceClass !== \"dev.pxldi.prism\" || w.caption !== \"%1\") continue;\n"
-        "    w.keepAbove = %2;\n"
-        "    if (%3) {\n"
-        "        const area = workspace.clientArea(KWin.PlacementArea, w);\n"
-        "        w.frameGeometry = { x: area.x + area.width - w.width - 24,\n"
-        "                            y: area.y + area.height - w.height - 24,\n"
-        "                            width: w.width, height: w.height };\n"
-        "    }\n"
-        "}\n")
-        .arg(quoted, above ? QStringLiteral("true") : QStringLiteral("false"),
-             place ? QStringLiteral("true") : QStringLiteral("false"));
+                         + QStringLiteral("/%1.js").arg(name);
     QFile file(path);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
         return;
@@ -266,6 +253,47 @@ void keep_above(const QString &caption, bool above, bool place)
     QDBusInterface run(QStringLiteral("org.kde.KWin"), QStringLiteral("/Scripting/Script%1").arg(id.value()),
                        QStringLiteral("org.kde.kwin.Script"));
     run.call(QStringLiteral("run"));
+}
+
+QString quote(QString text)
+{
+    text.replace(QLatin1Char('\\'), QStringLiteral("\\\\")).replace(QLatin1Char('"'), QStringLiteral("\\\""));
+    return text;
+}
+
+}
+
+void keep_above(const QString &caption, bool above, bool place)
+{
+    run_kwin_script(QStringLiteral("prism-keep-above"),
+                    QStringLiteral(
+                        "for (const w of workspace.windowList()) {\n"
+                        "    if (w.resourceClass !== \"dev.pxldi.prism\" || w.caption !== \"%1\") continue;\n"
+                        "    w.keepAbove = %2;\n"
+                        "    if (%3) {\n"
+                        "        const area = workspace.clientArea(KWin.PlacementArea, w);\n"
+                        "        w.frameGeometry = { x: area.x + area.width - w.width - 24,\n"
+                        "                            y: area.y + area.height - w.height - 24,\n"
+                        "                            width: w.width, height: w.height };\n"
+                        "    }\n"
+                        "}\n")
+                        .arg(quote(caption), above ? QStringLiteral("true") : QStringLiteral("false"),
+                             place ? QStringLiteral("true") : QStringLiteral("false")));
+}
+
+void raise_window(const QString &except)
+{
+    // Wayland lets a window take focus only with a token from the click
+    // that asked for it, and the tray's click happens in plasmashell.
+    // KWin itself may activate any window.
+    run_kwin_script(QStringLiteral("prism-raise"),
+                    QStringLiteral(
+                        "for (const w of workspace.windowList()) {\n"
+                        "    if (w.resourceClass !== \"dev.pxldi.prism\" || w.caption === \"%1\") continue;\n"
+                        "    w.minimized = false;\n"
+                        "    workspace.activeWindow = w;\n"
+                        "}\n")
+                        .arg(quote(except)));
 }
 
 void set_app_icon()

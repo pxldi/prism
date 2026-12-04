@@ -29,4 +29,8 @@ void set_app_icon();
 // flag does not reach KWin on Wayland, so a one-off KWin script does this.
 void keep_above(const QString &caption, bool above, bool place);
 
+// Brings prism's main window (every window not titled `except`) to the
+// front, restoring it when minimized.
+void raise_window(const QString &except);
+
 }

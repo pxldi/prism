@@ -13,6 +13,7 @@ use crate::mpris::{Command, Mpris, Update};
 use crate::playback::{Report, Session};
 use crate::player::{Player, PlayerEvent};
 use crate::subsonic::{Client, Song};
+use crate::tray::{self, Tray};
 use crate::{covers, credentials, palette, state};
 
 #[cxx_qt::bridge]
@@ -38,6 +39,8 @@ pub mod qobject {
         fn set_window_shadow(radius: i32, enable: bool);
         #[namespace = "prism"]
         fn keep_above(caption: &QString, above: bool, place: bool);
+        #[namespace = "prism"]
+        fn raise_window(except: &QString);
     }
 
     #[auto_cxx_name]
@@ -110,6 +113,10 @@ pub mod qobject {
         #[qproperty(bool, sidebar_collapsed)]
         /// A desktop notification when the song changes in the background.
         #[qproperty(bool, notifications)]
+        /// An icon in the system tray.
+        #[qproperty(bool, tray_icon)]
+        /// Closing the window hides it to the tray and playback goes on.
+        #[qproperty(bool, close_to_tray)]
         /// The equalizer's ten gains in dB, as a JSON array.
         #[qproperty(QString, equalizer_json)]
         /// The now-playing visualizer: "galaxy", "trapnation", "ncs" or "off".
@@ -234,6 +241,26 @@ pub mod qobject {
 
         #[qinvokable]
         fn set_notifications_enabled(self: Pin<&mut Backend>, enabled: bool);
+
+        #[qinvokable]
+        fn set_tray_enabled(self: Pin<&mut Backend>, enabled: bool);
+
+        #[qinvokable]
+        fn set_close_to_tray_enabled(self: Pin<&mut Backend>, enabled: bool);
+
+        /// Tells the tray what is playing; Main calls it when that changes.
+        #[qinvokable]
+        fn update_tray(self: Pin<&mut Backend>);
+
+        /// Brings the main window to the front over KWin; `except` is the
+        /// mini player's title.
+        #[qinvokable]
+        fn raise_main_window(self: Pin<&mut Backend>, except: &QString);
+
+        /// A tray click the window has to handle: "toggle", "show", "mini"
+        /// or "quit". Playback clicks are handled here.
+        #[qsignal]
+        fn tray_action(self: Pin<&mut Backend>, action: QString);
 
         /// `gains`: a JSON array of ten numbers in dB.
         #[qinvokable]
@@ -477,6 +504,8 @@ pub struct BackendRust {
     fades: bool,
     sidebar_collapsed: bool,
     notifications: bool,
+    tray_icon: bool,
+    close_to_tray: bool,
     equalizer_json: QString,
     visualizer: QString,
     viz_frame: QString,
@@ -541,6 +570,7 @@ pub struct BackendRust {
     /// mpv's pause flag; `playing` also needs a current track.
     paused: bool,
     mpris: Option<Mpris>,
+    tray: Option<Tray>,
     /// Where the last seek went and when. Until mpv reports a position near
     /// it, older positions from the poll are dropped, or the bar would jump
     /// back to the old time for a moment.
@@ -629,6 +659,8 @@ impl Default for BackendRust {
             crossfade: saved.crossfade,
             fades: saved.fades,
             notifications: saved.notifications,
+            tray_icon: saved.tray,
+            close_to_tray: saved.close_to_tray,
             equalizer_json: QString::from(&serde_json::to_string(&eq_gains(&saved.equalizer)).unwrap_or_default()),
             // PRISM_SIDEBAR=collapsed lets tools/shot show the narrow sidebar.
             sidebar_collapsed: match std::env::var("PRISM_SIDEBAR") {
@@ -694,6 +726,7 @@ impl Default for BackendRust {
             reports: None,
             paused: false,
             mpris: None,
+            tray: None,
             seek_target: None,
             pending_seek: None,
         }
@@ -738,6 +771,9 @@ impl cxx_qt::Initialize for qobject::Backend {
         }) {
             self.as_mut().set_window_width(w);
             self.as_mut().set_window_height(h);
+        }
+        if self.tray_icon {
+            self.as_mut().start_tray();
         }
         self.refresh();
     }
@@ -1109,6 +1145,8 @@ impl qobject::Backend {
             crossfade: self.crossfade,
             fades: self.fades,
             notifications: self.notifications,
+            tray: self.tray_icon,
+            close_to_tray: self.close_to_tray,
             equalizer: self.equalizer(),
             sidebar_collapsed: match std::env::var_os("PRISM_SIDEBAR") {
                 Some(_) => state::load().sidebar_collapsed,
@@ -1991,6 +2029,51 @@ impl qobject::Backend {
     fn set_notifications_enabled(mut self: Pin<&mut Self>, enabled: bool) {
         self.as_mut().set_notifications(enabled);
         self.save_state();
+    }
+
+    fn set_tray_enabled(mut self: Pin<&mut Self>, enabled: bool) {
+        self.as_mut().set_tray_icon(enabled);
+        if enabled {
+            self.as_mut().start_tray();
+        } else {
+            // Dropping it takes the icon off the bus.
+            self.as_mut().rust_mut().tray = None;
+        }
+        self.save_state();
+    }
+
+    fn set_close_to_tray_enabled(mut self: Pin<&mut Self>, enabled: bool) {
+        self.as_mut().set_close_to_tray(enabled);
+        self.save_state();
+    }
+
+    fn start_tray(mut self: Pin<&mut Self>) {
+        if self.tray.is_some() {
+            return;
+        }
+        let qt = self.qt_thread();
+        let tray = Tray::spawn(move |action| {
+            qt.queue(move |mut this| match action {
+                tray::Action::PlayPause => this.on_mpris_command(Command::PlayPause),
+                tray::Action::Next => this.on_mpris_command(Command::Next),
+                tray::Action::Previous => this.on_mpris_command(Command::Previous),
+                _ => this.as_mut().tray_action(QString::from(action.name())),
+            })
+            .ok();
+        });
+        self.as_mut().rust_mut().tray = Some(tray);
+        self.update_tray();
+    }
+
+    fn update_tray(self: Pin<&mut Self>) {
+        let Some(tray) = self.tray.as_ref() else { return };
+        let now: serde_json::Value = serde_json::from_str(&self.now_json.to_string()).unwrap_or_default();
+        let text = |k: &str| now[k].as_str().unwrap_or_default().to_string();
+        tray.now(&text("title"), &text("artist"), self.playing);
+    }
+
+    fn raise_main_window(self: Pin<&mut Self>, except: &QString) {
+        qobject::raise_window(except);
     }
 
     fn notify_track(self: Pin<&mut Self>) {
