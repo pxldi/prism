@@ -429,6 +429,7 @@ Window {
         }
 
         Sidebar {
+            id: sidebar
             x: window.margin
             y: window.margin
             width: window.sidebarWidth
@@ -888,6 +889,53 @@ Window {
         function onRequested(kind, item, at) { menu.show(kind, item, at); }
     }
 
+    // The song being dragged to a playlist (SongDrag), beside the pointer.
+    // Its hot spot is the pointer, so the sidebar's drop areas react to
+    // where the pointer is.
+    Rectangle {
+        id: dragGhost
+        z: 1000
+        visible: SongDrag.active
+        x: SongDrag.at.x + 14
+        y: SongDrag.at.y + 8
+        width: Math.min(320, ghostColumn.implicitWidth + 28)
+        height: ghostColumn.implicitHeight + 16
+        radius: 10
+        color: Qt.rgba(0.11, 0.11, 0.13, 0.96)
+        border.width: 1
+        border.color: Qt.rgba(1, 1, 1, 0.1)
+        Drag.active: SongDrag.active
+        Drag.keys: ["prism/song"]
+        Drag.hotSpot: Qt.point(-14, -8)
+        Column {
+            id: ghostColumn
+            x: 14
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.min(implicitWidth, 292)
+            Text {
+                width: Math.min(implicitWidth, 292)
+                text: SongDrag.song?.title ?? ""
+                color: Theme.text
+                font.family: Theme.font
+                font.pixelSize: 14
+                font.weight: Font.Medium
+                elide: Text.ElideRight
+            }
+            Text {
+                width: Math.min(implicitWidth, 292)
+                text: SongDrag.song?.artist ?? ""
+                color: Theme.textDim
+                font.family: Theme.font
+                font.pixelSize: 12
+                elide: Text.ElideRight
+            }
+        }
+        Connections {
+            target: SongDrag
+            function onReleased() { dragGhost.Drag.drop(); }
+        }
+    }
+
     // A short confirmation above the player ("Added to queue").
     Rectangle {
         id: toast
@@ -1288,6 +1336,35 @@ Window {
             case 3: log("removed first"); Backend.renamePlaylist(id, "prism test renamed"); break;
             case 4: log("renamed"); window.openHome(); Backend.deletePlaylist(id); break;
             case 5: log("deleted"); Qt.quit(); break;
+            }
+        }
+    }
+
+    // PRISM_TEST_DRAG: drag the page's first song onto your first playlist
+    // and drop it there. Run with PRISM_DRY_REPORTS, which logs the add
+    // instead of making it. Under tools/shot it holds the song over the
+    // playlist for the shot.
+    Timer {
+        id: dragTest
+        property int step: 0
+        property var target: null
+        interval: 500
+        repeat: true
+        running: Backend.testDrag && !Backend.busy && page.opacity === 1
+        onTriggered: {
+            switch (step++) {
+            case 0: {
+                const t = window.album.tracks[0];
+                SongDrag.begin({ id: t.id, title: t.title, artist: t.artist }, page, page.width / 2, page.height - 120);
+                const p = window.library.find(i => i.kind === "playlist" && i.by === Backend.username);
+                console.log("dragtest", "song", t.title, "playlist", p?.name);
+                target = p ? sidebar.rowCenter(p.id) : null;
+                break;
+            }
+            case 1: SongDrag.move(window.contentItem, target.x - 60, target.y); break;
+            case 2: SongDrag.move(window.contentItem, target.x, target.y); break;
+            case 6: if (Backend.shotPath === "") { SongDrag.end(); console.log("dragtest dropped"); } break;
+            case 10: if (Backend.shotPath === "") Qt.quit(); break;
             }
         }
     }

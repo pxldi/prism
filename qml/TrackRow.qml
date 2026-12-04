@@ -234,6 +234,21 @@ Item {
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         z: -1
+        // Dragging the row carries the song to a playlist in the sidebar.
+        preventStealing: true
+        property point pressAt
+        onPressed: ev => pressAt = Qt.point(ev.x, ev.y)
+        onPositionChanged: ev => {
+            if (!(ev.buttons & Qt.LeftButton))
+                return;
+            if (SongDrag.active)
+                SongDrag.move(root, ev.x, ev.y);
+            else if (Math.hypot(ev.x - pressAt.x, ev.y - pressAt.y) > 8)
+                SongDrag.begin({ id: root.track.id, title: root.track.title, artist: root.track.artist ?? "" },
+                               root, ev.x, ev.y);
+        }
+        onReleased: SongDrag.end()
+        onCanceled: SongDrag.cancel()
         onDoubleClicked: mouse => { if (mouse.button === Qt.LeftButton) root.play(); }
         onClicked: mouse => {
             if (mouse.button === Qt.RightButton)
