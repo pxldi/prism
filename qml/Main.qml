@@ -552,6 +552,7 @@ Window {
             lyricsOpen: window.nowOpen && window.nowTab === "lyrics"
             onToggleLyrics: window.toggleLyrics()
             onToggleNowPlaying: window.toggleNowPlaying()
+            onOpenMini: window.openMini()
         }
 
         QueuePanel {
@@ -1109,6 +1110,38 @@ Window {
         onActivated: window.openSearch()
     }
 
+    // The mini player takes the main window's place: the main window is
+    // minimized while it shows and comes back as it was.
+    MiniPlayer {
+        id: mini
+        colors: window.nowColors
+        accent: Backend.accent
+        onExpand: window.closeMini()
+    }
+    property bool maximizedBeforeMini: false
+    function openMini() {
+        if (mini.visible)
+            return;
+        maximizedBeforeMini = maximized;
+        mini.show();
+        window.showMinimized();
+    }
+    function closeMini() {
+        if (!mini.visible)
+            return;
+        mini.hide();
+        if (maximizedBeforeMini)
+            window.showMaximized();
+        else
+            window.showNormal();
+        window.raise();
+        window.requestActivate();
+    }
+    Shortcut {
+        sequence: "Alt+Shift+M"
+        onActivated: window.openMini()
+    }
+
     Shortcut {
         sequence: "Alt+Shift+S"
         onActivated: Backend.collapseSidebar(!Backend.sidebarCollapsed)
@@ -1506,6 +1539,10 @@ Window {
                 // The timer runs, so the menu shows how to turn it off.
                 SleepTimer.start(30);
                 Menus.open("sleep", {}, player, player.width - 180, 0);
+            } else if (Backend.shotMenu === "mini") {
+                // Without minimizing the main window: a minimized window
+                // stops the frames the shot waits for.
+                mini.show();
             } else if (Backend.shotMenu === "playlist") {
                 Menus.open("playlist", { id: window.album.id, name: window.album.name, owner: window.album.owner },
                            page, 560, 300);
@@ -1548,7 +1585,8 @@ Window {
     Timer {
         id: shotGrab
         interval: Backend.shotSettle
-        onTriggered: window.contentItem.grabToImage(result => {
+        // MENU=mini shoots the mini player's window instead.
+        onTriggered: (mini.visible ? mini.contentItem : window.contentItem).grabToImage(result => {
             result.saveToFile(Backend.shotPath);
             Qt.quit();
         })

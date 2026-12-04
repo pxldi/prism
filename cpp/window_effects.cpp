@@ -3,7 +3,9 @@
 #include <KWindowEffects>
 #include <KWindowShadow>
 #include <QtCore/QHash>
+#include <QtCore/QFile>
 #include <QtCore/QPointer>
+#include <QtCore/QStandardPaths>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QIcon>
 #include <QtGui/QImage>
@@ -223,6 +225,47 @@ void use_alpha_buffer()
     // The Wayland app_id. KWin rules and Better Blur DX's class list match
     // on it, so it must not depend on the binary's file name.
     QGuiApplication::setDesktopFileName(QStringLiteral("dev.pxldi.prism"));
+}
+
+void keep_above(const QString &caption, bool above, bool place)
+{
+    const QString name = QStringLiteral("prism-keep-above");
+    const QString path = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation)
+                         + QStringLiteral("/prism-keep-above.js");
+    QString quoted = caption;
+    quoted.replace(QLatin1Char('\\'), QStringLiteral("\\\\")).replace(QLatin1Char('"'), QStringLiteral("\\\""));
+    const QString script = QStringLiteral(
+        "for (const w of workspace.windowList()) {\n"
+        "    if (w.resourceClass !== \"dev.pxldi.prism\" || w.caption !== \"%1\") continue;\n"
+        "    w.keepAbove = %2;\n"
+        "    if (%3) {\n"
+        "        const area = workspace.clientArea(KWin.PlacementArea, w);\n"
+        "        w.frameGeometry = { x: area.x + area.width - w.width - 24,\n"
+        "                            y: area.y + area.height - w.height - 24,\n"
+        "                            width: w.width, height: w.height };\n"
+        "    }\n"
+        "}\n")
+        .arg(quoted, above ? QStringLiteral("true") : QStringLiteral("false"),
+             place ? QStringLiteral("true") : QStringLiteral("false"));
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        return;
+    }
+    file.write(script.toUtf8());
+    file.close();
+
+    // A script of the same name from the last call has to go first, or
+    // KWin refuses to load this one.
+    QDBusInterface scripting(QStringLiteral("org.kde.KWin"), QStringLiteral("/Scripting"),
+                             QStringLiteral("org.kde.kwin.Scripting"));
+    scripting.call(QStringLiteral("unloadScript"), name);
+    const QDBusReply<int> id = scripting.call(QStringLiteral("loadScript"), path, name);
+    if (!id.isValid() || id.value() < 0) {
+        return;
+    }
+    QDBusInterface run(QStringLiteral("org.kde.KWin"), QStringLiteral("/Scripting/Script%1").arg(id.value()),
+                       QStringLiteral("org.kde.kwin.Script"));
+    run.call(QStringLiteral("run"));
 }
 
 void set_app_icon()

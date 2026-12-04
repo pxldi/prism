@@ -29,6 +29,7 @@ fn main() {
         "qml/Visualizer.qml",
         "qml/Galaxy.qml",
         "qml/Blur.qml",
+        "qml/MiniPlayer.qml",
         "qml/ContextMenu.qml",
         "qml/ConfirmDialog.qml",
         "qml/LyricsView.qml",
