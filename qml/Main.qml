@@ -1502,6 +1502,10 @@ Window {
                 window.openNowPlaying("lyrics");
             } else if (Backend.shotMenu === "rename") {
                 page.renaming = true;
+            } else if (Backend.shotMenu === "sleep") {
+                // The timer runs, so the menu shows how to turn it off.
+                SleepTimer.start(30);
+                Menus.open("sleep", {}, player, player.width - 180, 0);
             } else if (Backend.shotMenu === "playlist") {
                 Menus.open("playlist", { id: window.album.id, name: window.album.name, owner: window.album.owner },
                            page, 560, 300);

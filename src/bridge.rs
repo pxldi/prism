@@ -215,6 +215,13 @@ pub mod qobject {
         #[qinvokable]
         fn set_autoplay_enabled(self: Pin<&mut Backend>, enabled: bool);
 
+        /// The sleep timer ran out: fade out over `seconds`, then pause.
+        #[qinvokable]
+        fn fade_to_sleep(self: Pin<&mut Backend>, seconds: f64);
+
+        #[qinvokable]
+        fn cancel_sleep(self: Pin<&mut Backend>);
+
         #[qinvokable]
         fn collapse_sidebar(self: Pin<&mut Backend>, collapsed: bool);
 
@@ -1915,6 +1922,18 @@ impl qobject::Backend {
     fn collapse_sidebar(mut self: Pin<&mut Self>, collapsed: bool) {
         self.as_mut().set_sidebar_collapsed(collapsed);
         self.save_state();
+    }
+
+    fn fade_to_sleep(self: Pin<&mut Self>, seconds: f64) {
+        if let Some(player) = self.player.as_ref() {
+            player.fade_to_sleep(seconds);
+        }
+    }
+
+    fn cancel_sleep(self: Pin<&mut Self>) {
+        if let Some(player) = self.player.as_ref() {
+            player.cancel_sleep();
+        }
     }
 
     fn set_autoplay_enabled(mut self: Pin<&mut Self>, enabled: bool) {
