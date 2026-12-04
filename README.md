@@ -74,6 +74,11 @@ or after the current song. The music fades out before it stops.
 While prism is in the background, each new song shows a desktop
 notification with its cover. Settings turns it off.
 
+The mini player (Alt+Shift+M, or its button in the player) is a small
+window with the cover and the controls that stays above other windows.
+prism asks KWin for that through a short KWin script, since Wayland gives
+apps no way to do it themselves.
+
 ![Liked Songs scrolled, with the top bar docked and the queue panel open](docs/screenshots/queue.webp)
 
 ### Playlists

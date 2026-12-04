@@ -36,6 +36,8 @@ pub mod qobject {
         fn set_app_icon();
         #[namespace = "prism"]
         fn set_window_shadow(radius: i32, enable: bool);
+        #[namespace = "prism"]
+        fn keep_above(caption: &QString, above: bool, place: bool);
     }
 
     #[auto_cxx_name]
@@ -270,6 +272,10 @@ pub mod qobject {
 
         #[qinvokable]
         fn window_shadow(self: &Backend, radius: i32, enable: bool);
+
+        /// Keeps prism's window titled `caption` above the others (KWin).
+        #[qinvokable]
+        fn keep_window_above(self: &Backend, caption: &QString, above: bool, place: bool);
 
         /// Plays the page on screen (album or liked songs) from `index`.
         #[qinvokable]
@@ -903,6 +909,10 @@ impl qobject::Backend {
 
     fn window_shadow(&self, radius: i32, enable: bool) {
         qobject::set_window_shadow(radius, enable);
+    }
+
+    fn keep_window_above(&self, caption: &QString, above: bool, place: bool) {
+        qobject::keep_above(caption, above, place);
     }
 
     fn play_page_order(self: Pin<&mut Self>, positions: &QString, index: i32) {

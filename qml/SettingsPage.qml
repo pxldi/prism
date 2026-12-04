@@ -289,6 +289,7 @@ Item {
                     ["Esc", qsTr("Close now playing")],
                     ["Ctrl+L", qsTr("Search")],
                     ["Alt+Shift+S", qsTr("Collapse or expand the sidebar")],
+                    ["Alt+Shift+M", qsTr("Mini player")],
                     ["Alt+←  /  Alt+→", qsTr("Back, forward")],
                     ["Ctrl+,", qsTr("Settings")],
                 ]

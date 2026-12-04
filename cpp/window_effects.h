@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QtCore/QString>
+
 namespace prism {
 
 // Asks KWin to blur what lies behind every top-level window of the app,
@@ -21,5 +23,10 @@ void use_alpha_buffer();
 
 // Sets the window icon; call after the QGuiApplication exists.
 void set_app_icon();
+
+// Keeps prism's window titled `caption` above other windows, or lets it go;
+// `place` also moves it to the bottom right of its screen. Qt's stay-on-top
+// flag does not reach KWin on Wayland, so a one-off KWin script does this.
+void keep_above(const QString &caption, bool above, bool place);
 
 }
