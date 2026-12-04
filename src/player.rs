@@ -287,6 +287,27 @@ impl Player {
         });
     }
 
+    /// What mpv decodes for the current song: sample rate, channels, codec
+    /// and the file's ReplayGain tags. The server does not report these.
+    pub fn stream_info(&self) -> serde_json::Value {
+        let deck = self.inner.deck();
+        let int = |p: &str| deck.get_property::<i64>(p).ok();
+        let text = |p: &str| deck.get_property::<String>(p).ok().filter(|s| !s.is_empty());
+        // mpv matches tag names without regard to case, so FLAC's and
+        // MP3's spellings both work.
+        let tag = |key: &str| text(&format!("metadata/by-key/{key}"));
+        serde_json::json!({
+            "sampleRate": int("audio-params/samplerate"),
+            "channels": int("audio-params/channel-count"),
+            "codec": text("audio-codec-name"),
+            "sampleFormat": text("audio-params/format"),
+            "trackGain": tag("REPLAYGAIN_TRACK_GAIN"),
+            "trackPeak": tag("REPLAYGAIN_TRACK_PEAK"),
+            "albumGain": tag("REPLAYGAIN_ALBUM_GAIN"),
+            "albumPeak": tag("REPLAYGAIN_ALBUM_PEAK"),
+        })
+    }
+
     pub fn position(&self) -> f64 {
         self.inner.deck().get_property::<f64>("time-pos").unwrap_or(0.0)
     }

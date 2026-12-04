@@ -258,7 +258,7 @@ Window {
 
             AlbumPage {
                 id: page
-                keysEnabled: !window.nowOpen && !menu.opened && !confirm.opened
+                keysEnabled: !window.nowOpen && !menu.opened && !confirm.opened && !songInfo.opened
                 canGoBack: window.historyIndex > 0
                 canGoForward: window.historyIndex < window.history.length - 1
                 onGoBack: window.back()
@@ -853,6 +853,7 @@ Window {
         library: window.library
         onOpenPage: (kind, id) => window.openPage(kind, id)
         onPageEdited: window.keepScroll = page.scrollY
+        onSongInfo: id => songInfo.show(id)
         onRenamePlaylist: id => {
             if (window.view === "page" && window.album?.id === id) {
                 page.renaming = true;
@@ -881,6 +882,16 @@ Window {
     }
     ConfirmDialog {
         id: confirm
+        anchors.fill: parent
+        backdrop: scene
+        blurSource: sharedBlur
+        tintSource: window.panelTint
+        edge: window.edge
+        accent: Backend.accent
+        coverColors: window.coverColors
+    }
+    SongInfoDialog {
+        id: songInfo
         anchors.fill: parent
         backdrop: scene
         blurSource: sharedBlur
@@ -1090,7 +1101,7 @@ Window {
     }
     Shortcut {
         sequence: "Escape"
-        enabled: window.nowOpen && !menu.opened && !confirm.opened
+        enabled: window.nowOpen && !menu.opened && !confirm.opened && !songInfo.opened
         onActivated: window.nowOpen = false
     }
     Shortcut {
@@ -1625,6 +1636,9 @@ Window {
                 page.pick(2, Qt.ShiftModifier);
                 Menus.open("songs", { id: JSON.stringify(page.pickedIds), count: page.pickedIds.length,
                                       liked: page.pickedLiked() }, page, 560, 560);
+            } else if (Backend.shotMenu === "info") {
+                // The first song's info; with PLAY it is the playing one.
+                songInfo.show(window.album.tracks[0].id);
             } else if (Backend.shotMenu === "savequeue") {
                 // With PLAY, which makes the save a dry report.
                 Backend.createPlaylist("Queue test", "queue", "");

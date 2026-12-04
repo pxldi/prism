@@ -97,6 +97,9 @@ Create a playlist from the sidebar or from any song or album, rename it by
 clicking its title, remove songs from it, or delete it. Drag a song onto
 one of your playlists in the sidebar to add it. Ctrl+click, Shift+click and
 Ctrl+A pick several songs; the menu and a drag then act on all of them.
+"Song info" in a song's menu shows its format, bitrate, size, genres and
+dates; for the playing song also the sample rate, channels and ReplayGain
+tags mpv reads from the file.
 "Save as playlist" in the queue panel keeps the queue as a playlist. Covers
 the server redraws from the songs update by themselves.
 
