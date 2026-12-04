@@ -22,7 +22,7 @@
 #   BLUR=1           translucent window (the shot cannot show KWin's blur)
 #   ACCOUNT=demo     log in with the login stored by PRISM_ACCOUNT=demo prism login
 #   START=liked      open the liked songs instead (or START=playlist, artist, home,
-#                    settings)
+#                    settings, genre:<name>); SEARCH=" " shows the genre tiles
 #   FROM=<px>        scroll here first, settle, then jump to SCROLL
 #   SETTLE=400       ms between scrolling and the shot (catch an animation midway)
 #   VIZ=ncs          visualizer style (galaxy, trapnation, ncs, off), fed a

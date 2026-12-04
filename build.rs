@@ -21,6 +21,7 @@ fn main() {
         "qml/LinkText.qml",
         "qml/ArtistLinks.qml",
         "qml/Cards.qml",
+        "qml/GenreTile.qml",
         "qml/SearchPage.qml",
         "qml/HomePage.qml",
         "qml/NavArrows.qml",

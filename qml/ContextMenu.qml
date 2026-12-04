@@ -59,7 +59,7 @@ Item {
             return songsEntries(entry);
         const play = [];
         if (k !== "song")
-            play.push(entry(qsTr("Play"), Icons.play, () => Backend.playItem(k, it.id)));
+            play.push(entry(k === "genre" ? qsTr("Play a mix") : qsTr("Play"), Icons.play, () => Backend.playItem(k, it.id)));
         play.push(entry(qsTr("Play next"), Icons.playNext, () => Backend.queueItem(k, it.id, true)));
         if (k === "song" || k === "artist")
             play.push(entry(qsTr("Start radio"), Icons.radio, () => Backend.startRadio(k, it.id)));

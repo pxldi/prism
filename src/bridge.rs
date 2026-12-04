@@ -148,6 +148,8 @@ pub mod qobject {
         #[qproperty(QString, search_json)]
         /// Album shelves for the home page, as JSON.
         #[qproperty(QString, home_json)]
+        /// The genres to browse, biggest first, as JSON; "null" until loaded.
+        #[qproperty(QString, genres_json)]
         /// What the window shows first: "home", or "page" when a test or
         /// tools/shot asked for a specific page.
         #[qproperty(QString, start_view)]
@@ -306,6 +308,14 @@ pub mod qobject {
         /// Reloads the home page's shelves.
         #[qinvokable]
         fn open_home(self: Pin<&mut Backend>);
+
+        /// Loads the genre tiles for the search page, once per login.
+        #[qinvokable]
+        fn load_genres(self: Pin<&mut Backend>);
+
+        /// Opens a genre: a random mix of its songs and its albums.
+        #[qinvokable]
+        fn open_genre(self: Pin<&mut Backend>, name: &QString);
 
         /// Searches songs, albums and artists; an empty query clears.
         #[qinvokable]
@@ -493,6 +503,7 @@ pub struct BackendRust {
     queue_json: QString,
     search_json: QString,
     home_json: QString,
+    genres_json: QString,
     start_view: QString,
     /// The query results are wanted for; older answers are dropped.
     search_query: String,
@@ -542,6 +553,7 @@ enum Page {
     Liked,
     Playlist(String),
     Artist(String),
+    Genre(String),
 }
 
 /// A list of songs on screen: an album or the liked songs.
@@ -645,6 +657,7 @@ impl Default for BackendRust {
             queue_json: QString::from("[]"),
             search_json: QString::from("null"),
             home_json: QString::from("null"),
+            genres_json: QString::from("null"),
             start_view: QString::from(if std::env::var("PRISM_START").is_ok_and(|s| s == "home") {
                 "home"
             } else if std::env::var("PRISM_START").is_ok_and(|s| s == "settings") {
@@ -783,6 +796,8 @@ impl qobject::Backend {
                         this.open_playlist(&QString::from(&id));
                     } else if let (true, Some(id)) = (start == "artist", first_artist) {
                         this.open_artist(&QString::from(&id));
+                    } else if let Some(name) = start.strip_prefix("genre:") {
+                        this.open_genre(&QString::from(name));
                     } else if let Some(id) = first {
                         this.open_album(&QString::from(&id));
                     } else {
@@ -861,6 +876,26 @@ impl qobject::Backend {
         self.open_page(Page::Artist(id.to_string()));
     }
 
+    fn open_genre(self: Pin<&mut Self>, name: &QString) {
+        self.open_page(Page::Genre(name.to_string()));
+    }
+
+    fn load_genres(self: Pin<&mut Self>) {
+        if self.genres_json.to_string() != "null" {
+            return;
+        }
+        let Some(client) = self.client.clone() else { return };
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let result = load_genres(&client);
+            qt.queue(move |mut this| match result {
+                Ok(json) => this.as_mut().set_genres_json(QString::from(&json)),
+                Err(e) => this.as_mut().set_status(QString::from(&e)),
+            })
+            .ok();
+        });
+    }
+
     /// Loads a page of songs on a worker thread.
     fn open_page(mut self: Pin<&mut Self>, page: Page) {
         let Some(client) = self.client.clone() else { return };
@@ -871,6 +906,7 @@ impl qobject::Backend {
                 Page::Playlist(id) => load_playlist(&client, id),
                 Page::Artist(id) => load_artist(&client, id),
                 Page::Liked => load_liked(&client),
+                Page::Genre(name) => load_genre(&client, name),
             };
             qt.queue(move |mut this| {
                 match result {
@@ -1771,6 +1807,7 @@ impl qobject::Backend {
         self.as_mut().set_playing(false);
         self.as_mut().set_library_json(QString::from("[]"));
         self.as_mut().set_home_json(QString::from("null"));
+        self.as_mut().set_genres_json(QString::from("null"));
         self.as_mut().set_username(QString::default());
         self.as_mut().set_server_url(QString::default());
         self.as_mut().set_needs_login(true);
@@ -2869,6 +2906,7 @@ fn fetch_entries(client: &Client, kind: &str, id: &str) -> Result<Vec<QueueEntry
         "album" => client.album(id)?.song,
         "playlist" => client.playlist(id)?.entry,
         "artist" => client.top_songs(&client.artist(id)?.name, 10)?,
+        "genre" => client.random_songs_in(id, GENRE_MIX)?,
         "liked" => {
             let mut songs = client.starred_songs()?;
             songs.sort_by(|a, b| b.starred.cmp(&a.starred));
@@ -2993,6 +3031,117 @@ fn load_artist(client: &Client, id: &str) -> Result<(String, palette::Palette, S
     page["starred"] = json!(artist.starred.is_some());
     shown.id = artist.id.clone();
     Ok((page.to_string(), pal, shown))
+}
+
+/// Songs in a genre mix.
+const GENRE_MIX: u32 = 50;
+/// Genre tiles on the search page. Tags with few albums are mostly noise
+/// (one release tagged "//***"), so only the biggest genres get a tile.
+const GENRE_TILES: usize = 48;
+
+/// The biggest genres, each with the cover and colors of one of its albums.
+fn load_genres(client: &Client) -> Result<String, String> {
+    let mut genres = client.genres()?;
+    genres.retain(|g| g.album_count > 0 && !g.value.trim().is_empty());
+    genres.sort_by(|a, b| b.album_count.cmp(&a.album_count).then(a.value.cmp(&b.value)));
+    genres.truncate(GENRE_TILES);
+    // Albums carry several genres, so the first album of "Electronic" is
+    // often the first of "Breakcore" too. Each genre gets the first of its
+    // albums whose cover no bigger genre took. Eight requests at a time keep
+    // the first load near a second without flooding the server.
+    let in_chunks = |work: &(dyn Fn(usize) -> serde_json::Value + Sync)| -> Vec<serde_json::Value> {
+        let mut out = Vec::with_capacity(genres.len());
+        for chunk in (0..genres.len()).collect::<Vec<_>>().chunks(8) {
+            out.extend(std::thread::scope(|s| {
+                let jobs: Vec<_> = chunk.iter().map(|&i| s.spawn(move || work(i))).collect();
+                jobs.into_iter()
+                    .map(|j| j.join().unwrap_or_default())
+                    .collect::<Vec<_>>()
+            }));
+        }
+        out
+    };
+    let candidates = in_chunks(&|i| {
+        let albums = client.albums_by_genre(&genres[i].value, 8).unwrap_or_default();
+        json!(albums.into_iter().filter_map(|a| a.cover_art).collect::<Vec<_>>())
+    });
+    let mut taken = std::collections::HashSet::new();
+    let covers: Vec<Option<String>> = candidates
+        .iter()
+        .map(|c| {
+            let list: Vec<String> = serde_json::from_value(c.clone()).unwrap_or_default();
+            let pick = list.iter().find(|c| !taken.contains(*c)).or(list.first()).cloned();
+            if let Some(p) = &pick {
+                taken.insert(p.clone());
+            }
+            pick
+        })
+        .collect();
+    let tiles = in_chunks(&|i| {
+        let (g, cover) = (&genres[i], &covers[i]);
+        let pal = cover.as_deref().map(|c| cover_palette(client, c)).unwrap_or_default();
+        let [r, gr, b] = pal.accent;
+        json!({
+            "name": g.value, "albums": g.album_count, "songs": g.song_count,
+            "coverId": cover, "color": format!("#{r:02x}{gr:02x}{b:02x}"),
+        })
+    });
+    Ok(json!(tiles).to_string())
+}
+
+/// A genre's page: a random mix of its songs on top, its albums below.
+fn load_genre(client: &Client, name: &str) -> Result<(String, palette::Palette, Shown), String> {
+    let (songs, albums, counts) = std::thread::scope(|s| {
+        let songs = s.spawn(|| client.random_songs_in(name, GENRE_MIX));
+        let albums = s.spawn(|| client.albums_by_genre(name, 500));
+        let counts = s.spawn(|| client.genres().ok()?.into_iter().find(|g| g.value == name));
+        (
+            songs.join().unwrap_or_else(|_| Err("getRandomSongs failed".into())),
+            albums.join().unwrap_or_else(|_| Err("getAlbumList2 failed".into())),
+            counts.join().ok().flatten(),
+        )
+    });
+    let (songs, mut albums) = (songs?, albums?);
+    // Newest first; the server's order is by artist, which starts a big
+    // genre with one artist's whole discography.
+    albums.sort_by(|a, b| b.year.cmp(&a.year).then(a.name.cmp(&b.name)));
+    // The page takes its colors from the most colorful of the first covers:
+    // a black-and-white one would turn the whole page grey.
+    let (cover, pal) = std::thread::scope(|s| {
+        let jobs: Vec<_> = albums
+            .iter()
+            .filter_map(|a| a.cover_art.clone())
+            .take(6)
+            .map(|c| s.spawn(move || (cover_palette(client, &c), c)))
+            .collect();
+        jobs.into_iter()
+            .filter_map(|j| j.join().ok())
+            .max_by(|a, b| saturation(a.0.accent).total_cmp(&saturation(b.0.accent)))
+            .map(|(pal, c)| (Some(c), pal))
+            .unwrap_or_default()
+    });
+    let cards: Vec<_> = albums
+        .iter()
+        .map(|a| json!({ "id": a.id, "name": a.name, "year": a.year, "coverId": a.cover_art, "artist": a.artist }))
+        .collect();
+    let (json, _, mut shown) = mixed_page(name, "genre", name, "", songs, false, cover, pal)?;
+    let mut page: serde_json::Value = serde_json::from_str(&json).map_err(|e| e.to_string())?;
+    page["albums"] = json!(cards);
+    page["albumCount"] = json!(counts.as_ref().map_or(albums.len() as u32, |g| g.album_count));
+    page["songCount"] = json!(counts.as_ref().map(|g| g.song_count));
+    shown.id = name.to_string();
+    Ok((page.to_string(), pal, shown))
+}
+
+/// HSL saturation of a color, 0 to 1.
+fn saturation([r, g, b]: [u8; 3]) -> f32 {
+    let (max, min) = (r.max(g).max(b) as f32 / 255.0, r.min(g).min(b) as f32 / 255.0);
+    let l = (max + min) / 2.0;
+    if max == min {
+        0.0
+    } else {
+        (max - min) / (1.0 - (2.0 * l - 1.0).abs())
+    }
 }
 
 fn cover_palette(client: &Client, cover_id: &str) -> palette::Palette {

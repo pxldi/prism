@@ -99,6 +99,8 @@ Window {
             Backend.openArtist(id);
         else if (kind === "liked")
             Backend.openLiked();
+        else if (kind === "genre")
+            Backend.openGenre(id);
     }
     function openHome() {
         view = "home";
@@ -344,6 +346,7 @@ Window {
                 onOpenArtist: id => window.openPage("artist", id)
                 onOpenAlbum: id => window.openPage("album", id)
                 onOpenPlaylist: id => window.openPage("playlist", id)
+                onOpenGenre: name => window.openPage("genre", name)
             }
         }
 
