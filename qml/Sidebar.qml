@@ -37,6 +37,17 @@ Item {
     readonly property real textOpacity: Math.max(0, 1 - fold * 2)
     signal toggleFold
 
+    // The middle of a library row in window coordinates, scrolled into
+    // view first; PRISM_TEST_DRAG aims there.
+    function rowCenter(id) {
+        const i = shown.findIndex(x => x.id === id);
+        if (i < 0)
+            return null;
+        list.positionViewAtIndex(i, ListView.Contain);
+        const row = list.itemAtIndex(i);
+        return row ? row.mapToItem(null, row.width / 2, row.height / 2) : null;
+    }
+
     // The item under the pointer and its name, for the tooltip beside the
     // narrow strip.
     property Item tipItem: null
@@ -198,18 +209,36 @@ Item {
                 height: 64
 
                 readonly property bool artist: modelData.kind === "artist"
+                // Only your own playlists take songs dragged from a page.
+                readonly property bool takesSongs: modelData.kind === "playlist" && modelData.by === Backend.username
+                readonly property bool dropTarget: drop.containsDrag
                 readonly property bool selected: modelData.id === root.currentId
                 readonly property bool hovered: hover.hovered
 
                 HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
                 onHoveredChanged: root.showTip(entry, modelData.name, hovered && root.folded)
 
+                // While a song is dragged, what cannot take it steps back.
+                opacity: SongDrag.active && !takesSongs ? 0.35 : 1
+                Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+
+                DropArea {
+                    id: drop
+                    anchors.fill: parent
+                    enabled: entry.takesSongs
+                    keys: ["prism/song"]
+                    onDropped: Backend.addToPlaylist(entry.modelData.id, "song", SongDrag.song.id)
+                }
+
                 Rectangle {
                     anchors.fill: parent
                     radius: root.itemRadius
-                    color: entry.selected ? Qt.alpha(root.accent, 0.16)
+                    color: entry.dropTarget ? Qt.alpha(root.accent, 0.3)
+                         : entry.selected ? Qt.alpha(root.accent, 0.16)
                          : tap.pressed ? Theme.pressed
                          : entry.hovered ? Theme.hover : "transparent"
+                    border.width: entry.dropTarget ? 1 : 0
+                    border.color: Qt.alpha(root.accent, 0.7)
                     Behavior on color { ColorAnimation { duration: Theme.fast } }
                 }
 
@@ -300,6 +329,27 @@ Item {
         Item {
             anchors.fill: list
             SmoothScroll { flickable: list; step: 90 }
+        }
+
+        // A song dragged near the list's top or bottom edge scrolls it, so
+        // every playlist can be reached.
+        Timer {
+            interval: 16
+            repeat: true
+            running: SongDrag.active
+            onTriggered: {
+                const p = list.mapFromItem(null, SongDrag.at.x, SongDrag.at.y);
+                if (p.x < 0 || p.x > list.width || p.y < -24 || p.y > list.height + 24)
+                    return;
+                const edge = 48;
+                const speed = p.y < edge ? -Math.min(edge, edge - p.y)
+                            : p.y > list.height - edge ? Math.min(edge, p.y - (list.height - edge)) : 0;
+                if (speed === 0)
+                    return;
+                const top = list.originY;
+                const bottom = Math.max(top, list.originY + list.contentHeight - list.height);
+                list.contentY = Math.max(top, Math.min(bottom, list.contentY + speed * 0.4));
+            }
         }
     }
 
