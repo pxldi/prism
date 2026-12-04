@@ -106,6 +106,54 @@ ListView {
         }
         return out;
     }
+    // Songs picked with a click, Ctrl+click (one more) or Shift+click (a
+    // range), as rows of `tracks`. Ctrl+A picks all, Esc none. The menu
+    // and a drag act on all of them.
+    property var picked: []
+    property int pickAnchor: -1
+    readonly property var pickedIds: picked.map(i => tracks[i]?.id).filter(id => !!id)
+    // Main turns the keys off while something covers the page.
+    property bool keysEnabled: true
+    onTracksChanged: {
+        picked = [];
+        pickAnchor = -1;
+    }
+    function pick(i, modifiers) {
+        if (i < 0 || i >= tracks.length)
+            return;
+        const byNumber = (a, b) => a - b;
+        if ((modifiers & Qt.ShiftModifier) && pickAnchor >= 0) {
+            const range = [];
+            for (let k = Math.min(pickAnchor, i); k <= Math.min(Math.max(pickAnchor, i), tracks.length - 1); k++)
+                range.push(k);
+            picked = (modifiers & Qt.ControlModifier) ? Array.from(new Set(picked.concat(range))).sort(byNumber) : range;
+        } else if (modifiers & Qt.ControlModifier) {
+            picked = picked.includes(i) ? picked.filter(k => k !== i) : picked.concat([i]).sort(byNumber);
+            pickAnchor = i;
+        } else {
+            picked = [i];
+            pickAnchor = i;
+        }
+    }
+    // Whether every picked song is liked, so the menu offers to unlike.
+    function pickedLiked() {
+        const changes = JSON.parse(Backend.starChanges);
+        return picked.length > 0 && picked.every(i => {
+            const t = tracks[i];
+            return t.id in changes ? changes[t.id] : !!t.starred;
+        });
+    }
+    Shortcut {
+        sequence: "Ctrl+A"
+        enabled: root.visible && root.keysEnabled && !root.renaming && !root.filterOpen && root.tracks.length > 0
+        onActivated: root.picked = root.tracks.map((t, i) => i)
+    }
+    Shortcut {
+        sequence: "Escape"
+        enabled: root.visible && root.keysEnabled && root.picked.length > 0
+        onActivated: root.picked = []
+    }
+
     // Plays what is shown, in the order shown.
     function playFrom(i) {
         if (reordered)
@@ -490,7 +538,11 @@ ListView {
             accent: root.accent
             wide: root.mixed
             // In your own playlist a song's menu can remove it from there.
-            menuExtra: root.canRename ? { playlistId: root.album.id, index: slot.modelData.pos } : ({})
+            menuExtra: Object.assign(root.canRename ? { playlistId: root.album.id, index: slot.modelData.pos } : {},
+                                     group.length > 1 ? { groupLiked: root.pickedLiked() } : {})
+            selected: root.picked.includes(slot.index)
+            group: selected && root.picked.length > 1 ? root.pickedIds : []
+            onSelect: modifiers => root.pick(slot.index, modifiers)
             // The playing song is marked wherever it shows, like Spotify,
             // not only on the page its queue came from.
             current: slot.modelData.id === root.nowId

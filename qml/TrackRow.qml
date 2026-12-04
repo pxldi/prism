@@ -19,8 +19,14 @@ Item {
     // Merged into the item the right-click menu gets (the playlist and
     // place, so it can remove the song from there).
     property var menuExtra: ({})
+    // Picked with a click; Ctrl and Shift add more (AlbumPage.pick).
+    property bool selected: false
+    // The ids of every picked song when this row is one of several: the
+    // menu and a drag then act on all of them.
+    property var group: []
     // Play this track, or pause/resume it when it is the current one.
     signal play
+    signal select(int modifiers)
 
     height: 56
 
@@ -32,7 +38,8 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: Theme.radiusSmall
-        color: mouse.pressed ? Theme.pressed : (root.hovered ? Theme.hover : "transparent")
+        color: root.selected ? Qt.alpha(root.accent, root.hovered ? 0.24 : 0.18)
+             : mouse.pressed ? Theme.pressed : (root.hovered ? Theme.hover : "transparent")
         Behavior on color { ColorAnimation { duration: Theme.fast } }
     }
 
@@ -244,14 +251,21 @@ Item {
             if (SongDrag.active)
                 SongDrag.move(root, ev.x, ev.y);
             else if (Math.hypot(ev.x - pressAt.x, ev.y - pressAt.y) > 8)
-                SongDrag.begin({ id: root.track.id, title: root.track.title, artist: root.track.artist ?? "" },
+                SongDrag.begin(root.group.length > 1
+                               ? { ids: root.group, title: qsTr("%1 songs").arg(root.group.length), artist: "" }
+                               : { id: root.track.id, title: root.track.title, artist: root.track.artist ?? "" },
                                root, ev.x, ev.y);
         }
         onReleased: SongDrag.end()
         onCanceled: SongDrag.cancel()
         onDoubleClicked: mouse => { if (mouse.button === Qt.LeftButton) root.play(); }
         onClicked: mouse => {
-            if (mouse.button === Qt.RightButton)
+            if (mouse.button === Qt.LeftButton)
+                root.select(mouse.modifiers);
+            else if (root.group.length > 1)
+                Menus.open("songs", { id: JSON.stringify(root.group), count: root.group.length,
+                                      liked: root.menuExtra.groupLiked ?? false }, root, mouse.x, mouse.y);
+            else if (mouse.button === Qt.RightButton)
                 Menus.open("song", Object.assign({ id: root.track.id, name: root.track.title, artistId: root.track.artistId,
                                                    albumId: root.track.albumId, starred: root.track.starred },
                                                  root.menuExtra), root, mouse.x, mouse.y);

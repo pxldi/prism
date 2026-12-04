@@ -256,6 +256,7 @@ Window {
 
             AlbumPage {
                 id: page
+                keysEnabled: !window.nowOpen && !menu.opened && !confirm.opened
                 canGoBack: window.historyIndex > 0
                 canGoForward: window.historyIndex < window.history.length - 1
                 onGoBack: window.back()
@@ -1417,10 +1418,10 @@ Window {
         }
     }
 
-    // PRISM_TEST_DRAG: drag the page's first song onto your first playlist
-    // and drop it there. Run with PRISM_DRY_REPORTS, which logs the add
-    // instead of making it. Under tools/shot it holds the song over the
-    // playlist for the shot.
+    // PRISM_TEST_DRAG: pick the page's first three songs, drag them onto
+    // your first playlist and drop them there, then queue them next. Run
+    // with PRISM_DRY_REPORTS, which logs the add instead of making it. Under
+    // tools/shot it holds the songs over the playlist for the shot.
     Timer {
         id: dragTest
         property int step: 0
@@ -1431,8 +1432,13 @@ Window {
         onTriggered: {
             switch (step++) {
             case 0: {
+                // Three picked songs travel together.
+                page.pick(0, 0);
+                page.pick(2, Qt.ShiftModifier);
                 const t = window.album.tracks[0];
-                SongDrag.begin({ id: t.id, title: t.title, artist: t.artist }, page, page.width / 2, page.height - 120);
+                SongDrag.begin(page.pickedIds.length > 1
+                               ? { ids: page.pickedIds, title: page.pickedIds.length + " songs", artist: "" }
+                               : { id: t.id, title: t.title, artist: t.artist }, page, page.width / 2, page.height - 120);
                 const p = window.library.find(i => i.kind === "playlist" && i.by === Backend.username);
                 console.log("dragtest", "song", t.title, "playlist", p?.name);
                 target = p ? sidebar.rowCenter(p.id) : null;
@@ -1441,6 +1447,11 @@ Window {
             case 1: SongDrag.move(window.contentItem, target.x - 60, target.y); break;
             case 2: SongDrag.move(window.contentItem, target.x, target.y); break;
             case 6: if (Backend.shotPath === "") { SongDrag.end(); console.log("dragtest dropped"); } break;
+            case 7:
+                console.log("dragtest queue before", JSON.parse(Backend.queueJson).length);
+                Backend.queueItem("songs", JSON.stringify(page.pickedIds), true);
+                break;
+            case 8: console.log("dragtest queue after", JSON.parse(Backend.queueJson).length); break;
             case 10: if (Backend.shotPath === "") Qt.quit(); break;
             }
         }
@@ -1557,6 +1568,12 @@ Window {
                 // The timer runs, so the menu shows how to turn it off.
                 SleepTimer.start(30);
                 Menus.open("sleep", {}, player, player.width - 180, 0);
+            } else if (Backend.shotMenu === "pick") {
+                // Three songs picked, their menu open.
+                page.pick(0, 0);
+                page.pick(2, Qt.ShiftModifier);
+                Menus.open("songs", { id: JSON.stringify(page.pickedIds), count: page.pickedIds.length,
+                                      liked: page.pickedLiked() }, page, 560, 560);
             } else if (Backend.shotMenu === "savequeue") {
                 // With PLAY, which makes the save a dry report.
                 Backend.createPlaylist("Queue test", "queue", "");
