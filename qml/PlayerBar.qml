@@ -15,13 +15,34 @@ GlassPanel {
     // A click on the bar, away from its controls, opens the now-playing
     // view.
     signal toggleNowPlaying
-    // So the seek bar keeps some 150 px, a narrow pill drops the mini player
-    // button and the sleep timer, a tight one also the times. The volume is
-    // a popup on its icon. The rest of the row is fixed: about 840 px with
-    // everything, 705 narrow, 635 tight. At its 920 px cap the pill is
-    // narrow, which leaves the seek bar some 210 px.
-    readonly property bool narrow: width < 1000
-    readonly property bool tight: width < 860
+    // What the floating pill shows of the extras chosen in Settings (UI).
+    // Everything else in its row has a fixed width, about 460 px plus the
+    // title block, so the extras are taken in order of use (the times, an
+    // inline volume slider, the sleep timer, the mini player button) for as
+    // long as the seek bar keeps 140 px. The title block narrows first. A
+    // volume slider that does not fit opens over its icon instead.
+    readonly property var fit: {
+        const base = 462, seekMin = 140;
+        let room = width - base - seekMin - 232;
+        const out = { wideTitle: true, times: false, inlineVolume: false, sleep: false, mini: false };
+        if (room < 0) {
+            out.wideTitle = false;
+            room += 62;
+        }
+        const wanted = [
+            ["times", Backend.pillTimes, 72],
+            ["inlineVolume", Backend.pillVolume === "inline", 74],
+            ["sleep", Backend.pillSleep || SleepTimer.running, 38],
+            ["mini", Backend.pillMini, 38],
+        ];
+        for (const [key, want, w] of wanted) {
+            if (want && room >= w) {
+                out[key] = true;
+                room -= w;
+            }
+        }
+        return out;
+    }
     signal toggleQueue
     signal openMini
     // The playing track, or null before anything was played.
@@ -291,7 +312,7 @@ GlassPanel {
         // its place at the block's right edge whatever the title's length.
         Item {
             Layout.leftMargin: 12
-            Layout.preferredWidth: root.narrow ? 170 : 232
+            Layout.preferredWidth: root.fit.wideTitle ? 232 : 170
             Layout.minimumWidth: 140
             Layout.fillHeight: true
 
@@ -368,7 +389,7 @@ GlassPanel {
             Layout.rightMargin: 18
             spacing: 10
             Text {
-                visible: !root.tight
+                visible: root.fit.times
                 text: Icons.duration(root.length * root.progress)
                 color: Theme.textDim
                 font.family: Theme.font
@@ -391,7 +412,7 @@ GlassPanel {
                 }
             }
             Text {
-                visible: !root.tight
+                visible: root.fit.times
                 text: Icons.duration(root.length)
                 color: Theme.textDim
                 font.family: Theme.font
@@ -425,7 +446,7 @@ GlassPanel {
             }
             IconButton {
                 anchors.verticalCenter: parent.verticalCenter
-                visible: !root.narrow
+                visible: root.fit.mini
                 icon: Icons.miniPlayer
                 onClicked: root.openMini()
                 iconSize: 17
@@ -448,11 +469,11 @@ GlassPanel {
                 onClicked: root.toggleQueue()
                 iconSize: 18
             }
-            // The sleep timer; a narrow pill has no room for it.
+            // The sleep timer, where it is chosen and fits (see fit).
             IconButton {
                 id: pillSleepButton
                 anchors.verticalCenter: parent.verticalCenter
-                visible: !root.narrow || SleepTimer.running
+                visible: root.fit.sleep
                 icon: Icons.moon
                 active: SleepTimer.running
                 activeColor: root.accent
@@ -460,9 +481,9 @@ GlassPanel {
                 onClicked: Menus.open("sleep", {}, pillSleepButton, 0, 0)
                 iconSize: 17
             }
-            // The volume in a popup over the icon, shown while the pointer is
-            // on either: inline, its slider took the seek bar's room. The
-            // wheel over the icon also turns it.
+            // The volume: a slider next to the icon where it is chosen and
+            // fits (see fit), else a popup over the icon, shown while the
+            // pointer is on either. The wheel over the icon turns it too.
             IconButton {
                 id: pillVolume
                 anchors.verticalCenter: parent.verticalCenter
@@ -479,7 +500,8 @@ GlassPanel {
                 // slider never leaves the hover area.
                 Item {
                     id: volumePopup
-                    readonly property bool shown: pillVolumeHover.hovered || popupHover.hovered || popupSlider.active
+                    readonly property bool shown: !root.fit.inlineVolume
+                        && (pillVolumeHover.hovered || popupHover.hovered || popupSlider.active)
                     anchors.bottom: parent.top
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: 44
@@ -515,6 +537,14 @@ GlassPanel {
                         }
                     }
                 }
+            }
+            LineSlider {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 72
+                visible: root.fit.inlineVolume
+                value: root.volume
+                accent: root.accent
+                onMoved: v => Backend.setOutputVolume(v)
             }
         }
     }

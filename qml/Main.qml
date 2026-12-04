@@ -543,8 +543,10 @@ Window {
             edge: window.edge
             coverColors: window.coverColors
             compact: window.floating
-            // Floating: a capsule centered over the page.
-            width: window.floating ? Math.min(page.width - 48 - window.margin, 920) : window.width - Theme.gap * 2
+            // Floating: a capsule centered over the page. At its widest it
+            // holds every extra Settings offers next to a 140 px seek bar
+            // (PlayerBar's fit: 834 px fixed, then 72 + 74 + 38 + 38).
+            width: window.floating ? Math.min(page.width - 48 - window.margin, 1060) : window.width - Theme.gap * 2
             x: window.floating ? page.x + (page.width - window.margin - width) / 2 : Theme.gap
             y: window.height - height - window.playerBottom
             height: window.playerHeight
@@ -1232,7 +1234,7 @@ Window {
         sequence: "Ctrl+Shift+L"
         onActivated: {
             const looks = ["classic", "floating"];
-            window.look = looks[(looks.indexOf(window.look) + 1) % looks.length];
+            Backend.setLookStyle(looks[(looks.indexOf(window.look) + 1) % looks.length]);
         }
     }
 

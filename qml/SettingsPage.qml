@@ -1,9 +1,9 @@
 import QtQuick
 import dev.pxldi.prism
 
-// Settings: the account, playback, lyrics and the window. Every change
-// applies at once and is saved in the state file; the login stays in the
-// keyring.
+// Settings: account, playback, sound, appearance, lyrics, desktop, keys.
+// Chips under the title jump to each section. Every change applies at once
+// and is saved in the state file; the login stays in the keyring.
 Item {
     id: root
 
@@ -66,6 +66,30 @@ Item {
                 font.pixelSize: 32
                 font.weight: Font.Black
             }
+            // One chip per section, so a setting is a click away instead of
+            // a scroll through the whole page.
+            Flow {
+                x: 32
+                width: column.width - 64
+                spacing: 8
+                Repeater {
+                    model: [
+                        { label: qsTr("Playback"), section: playbackHeading },
+                        { label: qsTr("Sound"), section: soundHeading },
+                        { label: qsTr("Appearance"), section: appearanceHeading },
+                        { label: qsTr("Lyrics"), section: lyricsHeading },
+                        { label: qsTr("Desktop"), section: desktopHeading },
+                        { label: qsTr("Keyboard"), section: keyboardHeading },
+                        { label: qsTr("About"), section: aboutHeading },
+                    ]
+                    Pill {
+                        required property var modelData
+                        label: modelData.label
+                        onClicked: list.contentY = Math.max(0, Math.min(modelData.section.y - root.topInset,
+                                                                         list.contentHeight - list.height))
+                    }
+                }
+            }
 
             Heading { text: qsTr("Account") }
             Row {
@@ -101,7 +125,7 @@ Item {
                 }
             }
 
-            Heading { text: qsTr("Playback") }
+            Heading { id: playbackHeading; text: qsTr("Playback") }
             Label { text: qsTr("Volume leveling (ReplayGain)") }
             Row {
                 x: 32
@@ -143,8 +167,15 @@ Item {
                 checked: Backend.fades
                 onToggled: Backend.setFadesEnabled(!Backend.fades)
             }
+            Toggle {
+                label: qsTr("Autoplay: keep playing similar songs when the queue ends")
+                checked: Backend.autoplay
+                onToggled: Backend.setAutoplayEnabled(!Backend.autoplay)
+            }
+            Note { text: qsTr("Songs like the one playing are added from your library, so the music does not stop.") }
 
-            Label { text: qsTr("Equalizer"); topPadding: 14 }
+            Heading { id: soundHeading; text: qsTr("Sound") }
+            Label { text: qsTr("Equalizer") }
             Row {
                 x: 32
                 spacing: 8
@@ -219,15 +250,101 @@ Item {
                 }
             }
 
-            Toggle {
-                label: qsTr("Autoplay: keep playing similar songs when the queue ends")
-                checked: Backend.autoplay
-                onToggled: Backend.setAutoplayEnabled(!Backend.autoplay)
+            Heading { id: appearanceHeading; text: qsTr("Appearance") }
+            Label { text: qsTr("Layout") }
+            Row {
+                x: 32
+                spacing: 8
+                Repeater {
+                    model: [
+                        { look: "floating", label: qsTr("Floating") },
+                        { look: "classic", label: qsTr("Classic") },
+                    ]
+                    Pill {
+                        required property var modelData
+                        label: modelData.label
+                        selected: Backend.look === modelData.look
+                        onClicked: Backend.setLookStyle(modelData.look)
+                    }
+                }
             }
-            Note { text: qsTr("Songs like the one playing are added from your library, so the music does not stop.") }
+            Note { text: qsTr("Floating puts the pages on panels with gaps and the player in a capsule; Classic fills the window edge to edge.") }
 
-            Heading { text: qsTr("Visualizer") }
-            Label { text: qsTr("On the now-playing screen") }
+            // The rest only applies to the floating player.
+            Column {
+                width: column.width
+                spacing: 6
+                visible: Backend.look !== "classic"
+
+                Label { text: qsTr("Player glass"); topPadding: 14 }
+                Row {
+                    x: 32
+                    spacing: 8
+                    Repeater {
+                        model: [
+                            { glass: "liquid", label: qsTr("Liquid") },
+                            { glass: "classic", label: qsTr("Frosted") },
+                        ]
+                        Pill {
+                            required property var modelData
+                            label: modelData.label
+                            selected: Backend.pillGlass === modelData.glass
+                            onClicked: Backend.setPillGlassStyle(modelData.glass)
+                        }
+                    }
+                }
+
+                Label { text: qsTr("In the player"); topPadding: 14 }
+                Toggle {
+                    label: qsTr("Elapsed and total time")
+                    checked: Backend.pillTimes
+                    onToggled: Backend.setPillItem("times", !Backend.pillTimes)
+                }
+                Toggle {
+                    label: qsTr("Sleep timer button")
+                    checked: Backend.pillSleep
+                    onToggled: Backend.setPillItem("sleep", !Backend.pillSleep)
+                }
+                Toggle {
+                    label: qsTr("Mini player button")
+                    checked: Backend.pillMini
+                    onToggled: Backend.setPillItem("mini", !Backend.pillMini)
+                }
+                Note { text: qsTr("Shown while the player has room for them next to the seek bar, in this order. A running sleep timer always counts as chosen.") }
+
+                Label { text: qsTr("Volume"); topPadding: 14 }
+                Row {
+                    x: 32
+                    spacing: 8
+                    Repeater {
+                        model: [
+                            { style: "popup", label: qsTr("Over the icon") },
+                            { style: "inline", label: qsTr("Next to the icon") },
+                        ]
+                        Pill {
+                            required property var modelData
+                            label: modelData.label
+                            selected: Backend.pillVolume === modelData.style
+                            onClicked: Backend.setPillVolumeStyle(modelData.style)
+                        }
+                    }
+                }
+                Note { text: qsTr("Over the icon opens a slider while the pointer is on the speaker. Next to the icon needs room in the player and falls back to over the icon. The wheel over the speaker works either way.") }
+            }
+
+            Toggle {
+                label: qsTr("Translucent window")
+                checked: Backend.translucentWindow
+                enabled: root.blurAvailable
+                onToggled: Backend.setTranslucent(!Backend.translucentWindow)
+            }
+            Note {
+                text: root.blurAvailable ? qsTr("The desktop shows through, blurred by KWin.")
+                    : Qt.platform.os === "windows" ? qsTr("Not available on Windows yet.")
+                    : qsTr("Needs KWin's Blur effect, which is off.")
+            }
+
+            Label { text: qsTr("Visualizer on the now-playing screen"); topPadding: 14 }
             Row {
                 x: 32
                 spacing: 8
@@ -246,9 +363,13 @@ Item {
                     }
                 }
             }
-            Note { text: qsTr("Listens to prism's own playback only, and only while the now-playing screen is open.") }
+            Note {
+                text: Qt.platform.os === "windows"
+                    ? qsTr("Does not hear the music on Windows yet, so it stays still.")
+                    : qsTr("Listens to prism's own playback only, and only while the now-playing screen is open.")
+            }
 
-            Heading { text: qsTr("Lyrics") }
+            Heading { id: lyricsHeading; text: qsTr("Lyrics") }
             Toggle {
                 label: qsTr("Look up lyrics the server does not have on LRCLIB")
                 checked: Backend.lrclib
@@ -256,14 +377,21 @@ Item {
             }
             Note { text: qsTr("Sends the song's title, artist and album to lrclib.net, only while the lyrics page is open.") }
 
-            Heading { text: qsTr("Window") }
+            // Notifications and the tray speak D-Bus, which Windows lacks.
+            Heading { id: desktopHeading; text: qsTr("Desktop") }
+            Note {
+                visible: Qt.platform.os === "windows"
+                text: qsTr("Notifications and the tray icon are not available on Windows yet.")
+            }
             Toggle {
+                enabled: Qt.platform.os !== "windows"
                 label: qsTr("Show a notification when the song changes")
                 checked: Backend.notifications
                 onToggled: Backend.setNotificationsEnabled(!Backend.notifications)
             }
             Note { text: qsTr("Only while prism is in the background.") }
             Toggle {
+                enabled: Qt.platform.os !== "windows"
                 label: qsTr("Show an icon in the system tray")
                 checked: Backend.trayIcon
                 onToggled: Backend.setTrayEnabled(!Backend.trayIcon)
@@ -272,22 +400,12 @@ Item {
             Toggle {
                 label: qsTr("Keep playing in the tray when the window closes")
                 checked: Backend.closeToTray
-                enabled: Backend.trayIcon
+                enabled: Backend.trayIcon && Qt.platform.os !== "windows"
                 onToggled: Backend.setCloseToTrayEnabled(!Backend.closeToTray)
             }
             Note { text: qsTr("Quit from the tray icon's menu.") }
-            Toggle {
-                label: qsTr("Translucent window")
-                checked: Backend.translucentWindow
-                enabled: root.blurAvailable
-                onToggled: Backend.setTranslucent(!Backend.translucentWindow)
-            }
-            Note {
-                text: root.blurAvailable ? qsTr("The desktop shows through, blurred by KWin.")
-                                         : qsTr("Needs KWin's Blur effect, which is off.")
-            }
 
-            Heading { text: qsTr("Keyboard") }
+            Heading { id: keyboardHeading; text: qsTr("Keyboard") }
             Repeater {
                 model: [
                     ["Space", qsTr("Play or pause")],
@@ -330,7 +448,7 @@ Item {
                 }
             }
 
-            Heading { text: qsTr("About") }
+            Heading { id: aboutHeading; text: qsTr("About") }
             Label { text: qsTr("prism %1").arg(Backend.version) }
             Note {
                 text: qsTr("A music player for Subsonic servers. Free software under the GNU GPL, version 3 or later.")
