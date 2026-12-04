@@ -19,6 +19,20 @@ Item {
     signal logout
 
     readonly property var devices: JSON.parse(Backend.audioDevicesJson)
+    readonly property var eq: JSON.parse(Backend.equalizerJson)
+    readonly property var eqLabels: ["31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"]
+    readonly property var eqPresets: [
+        { label: qsTr("Flat"), gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+        { label: qsTr("Bass"), gains: [6, 5, 4, 2, 0, 0, 0, 0, 0, 0] },
+        { label: qsTr("Treble"), gains: [0, 0, 0, 0, 0, 1, 2, 4, 5, 6] },
+        { label: qsTr("Vocal"), gains: [-2, -2, -1, 1, 3, 3, 2, 1, 0, -1] },
+        { label: qsTr("Loudness"), gains: [5, 4, 2, 0, -1, -1, 0, 2, 4, 5] },
+    ]
+    function setBand(i, gain) {
+        const gains = eq.slice();
+        gains[i] = gain;
+        Backend.setEqualizerGains(JSON.stringify(gains));
+    }
     onVisibleChanged: if (visible) Backend.listAudioDevices()
 
     Flickable {
@@ -129,6 +143,32 @@ Item {
                 checked: Backend.fades
                 onToggled: Backend.setFadesEnabled(!Backend.fades)
             }
+
+            Label { text: qsTr("Equalizer"); topPadding: 14 }
+            Row {
+                x: 32
+                spacing: 8
+                Repeater {
+                    model: root.eqPresets
+                    Pill {
+                        required property var modelData
+                        label: modelData.label
+                        selected: modelData.gains.every((g, i) => Math.abs(g - (root.eq[i] ?? 0)) < 0.05)
+                        onClicked: Backend.setEqualizerGains(JSON.stringify(modelData.gains))
+                    }
+                }
+            }
+            Row {
+                id: bands
+                x: 32
+                width: Math.min(column.width - 64, 560)
+                topPadding: 8
+                Repeater {
+                    model: 10
+                    EqBand {}
+                }
+            }
+            Note { text: qsTr("Drag a band, or double-click it to reset. Boosts turn the whole song down by as much, so nothing clips.") }
 
             Label { text: qsTr("Output"); topPadding: 14 }
             Repeater {
@@ -356,6 +396,92 @@ Item {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: pill.clicked()
+        }
+    }
+    // One band of the equalizer: its gain on top, a vertical slider from
+    // -12 to +12 dB, its frequency below. It applies when the drag ends;
+    // mpv rebuilds its filter chain on every change.
+    component EqBand: Item {
+        id: band
+        required property int index
+        property bool dragging: false
+        property real dragGain: 0
+        readonly property real gain: dragging ? dragGain : (root.eq[index] ?? 0)
+        width: bands.width / 10
+        height: 172
+
+        Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: (band.gain > 0 ? "+" : "") + band.gain.toFixed(0)
+            color: band.gain === 0 ? Theme.textFaint : Theme.text
+            font.family: Theme.font
+            font.pixelSize: 12
+            font.features: { "tnum": 1 }
+        }
+        Item {
+            id: track
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: 26
+            width: 32
+            height: 116
+            readonly property real zeroY: height / 2
+            readonly property real knobY: (12 - band.gain) / 24 * height
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: 4
+                height: parent.height
+                radius: 2
+                color: Qt.rgba(1, 1, 1, 0.12)
+            }
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: 4
+                y: Math.min(track.zeroY, track.knobY)
+                height: Math.abs(track.knobY - track.zeroY)
+                radius: 2
+                color: root.accent
+            }
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: track.knobY - height / 2
+                width: 16
+                height: 16
+                radius: 8
+                color: "white"
+                scale: bandArea.pressed ? 1.15 : (bandArea.containsMouse ? 1.08 : 1)
+                Behavior on scale { NumberAnimation { duration: Theme.fast } }
+            }
+            MouseArea {
+                id: bandArea
+                anchors.fill: parent
+                anchors.margins: -8
+                hoverEnabled: true
+                preventStealing: true
+                cursorShape: Qt.PointingHandCursor
+                function gainAt(y) {
+                    const v = 12 - (y - 8) / track.height * 24;
+                    return Math.max(-12, Math.min(12, Math.round(v)));
+                }
+                onPressed: mouse => {
+                    band.dragGain = gainAt(mouse.y);
+                    band.dragging = true;
+                }
+                onPositionChanged: mouse => { if (pressed) band.dragGain = gainAt(mouse.y); }
+                onReleased: {
+                    root.setBand(band.index, band.dragGain);
+                    band.dragging = false;
+                }
+                onCanceled: band.dragging = false
+                onDoubleClicked: root.setBand(band.index, 0)
+            }
+        }
+        Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: 152
+            text: root.eqLabels[band.index]
+            color: Theme.textDim
+            font.family: Theme.font
+            font.pixelSize: 12
         }
     }
     component Toggle: Item {

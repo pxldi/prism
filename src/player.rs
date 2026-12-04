@@ -39,6 +39,9 @@ const SKIP_FADE: f64 = 0.8;
 /// crossfade, and the other deck plays on.
 const START_TIMEOUT: Duration = Duration::from_secs(4);
 
+/// The equalizer's bands, in Hz, an octave apart.
+pub const EQ_BANDS: [f64; 10] = [31.0, 62.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0];
+
 pub struct Player {
     inner: Arc<Inner>,
 }
@@ -200,6 +203,15 @@ impl Player {
         self.inner.interrupt();
         for deck in &self.inner.decks {
             let _ = cmd(deck, "stop", &[]);
+        }
+    }
+
+    /// One gain in dB per band of `EQ_BANDS`. All zero takes the filter out
+    /// of the chain. Both decks get it, so a crossfade sounds the same.
+    pub fn set_equalizer(&self, gains: &[f64]) {
+        let af = equalizer_filter(gains);
+        for deck in &self.inner.decks {
+            let _ = deck.set_property("af", af.as_str());
         }
     }
 
@@ -684,6 +696,27 @@ impl Inner {
     }
 }
 
+/// mpv's `af` for the equalizer: ffmpeg peaking filters, an octave wide.
+fn equalizer_filter(gains: &[f64]) -> String {
+    let gains: Vec<f64> = gains.iter().map(|g| g.clamp(-12.0, 12.0)).collect();
+    if gains.iter().all(|g| g.abs() < 0.05) {
+        return String::new();
+    }
+    let mut parts = Vec::new();
+    // A boost would clip a song mastered to full scale, so everything goes
+    // down by the largest boost first.
+    let headroom = gains.iter().copied().fold(0.0, f64::max);
+    if headroom > 0.0 {
+        parts.push(format!("volume=volume={:.1}dB", -headroom));
+    }
+    for (f, g) in EQ_BANDS.iter().zip(&gains) {
+        if g.abs() >= 0.05 {
+            parts.push(format!("equalizer=f={f}:t=o:w=1:g={g:.1}"));
+        }
+    }
+    format!("lavfi=[{}]", parts.join(","))
+}
+
 fn cmd(deck: &Mpv, name: &str, args: &[&str]) -> Result<(), String> {
     deck.command(name, args).map_err(|e| format!("mpv {name}: {e}"))
 }
@@ -702,7 +735,7 @@ fn tidy_devices(all: Vec<(String, String)>) -> Vec<(String, String)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Player, PlayerEvent, tidy_devices};
+    use super::{Player, PlayerEvent, equalizer_filter, tidy_devices};
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
@@ -818,6 +851,50 @@ mod tests {
         std::thread::sleep(Duration::from_millis(600));
         assert!(!deck.get_property::<bool>("pause").unwrap());
         assert_eq!(player.inner.mix.lock().unwrap().0[player.inner.active()], 1.0);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn equalizer_filter_leaves_headroom_for_boosts() {
+        assert_eq!(equalizer_filter(&[0.0; 10]), "");
+        let mut gains = [0.0; 10];
+        gains[0] = 6.0;
+        gains[9] = -20.0;
+        assert_eq!(
+            equalizer_filter(&gains),
+            "lavfi=[volume=volume=-6.0dB,equalizer=f=31:t=o:w=1:g=6.0,equalizer=f=16000:t=o:w=1:g=-12.0]"
+        );
+    }
+
+    #[test]
+    #[ignore = "plays through mpv in real time"]
+    fn equalizer_applies_while_playing() {
+        assert_eq!(
+            std::env::var("PRISM_AO").as_deref(),
+            Ok("null"),
+            "run with PRISM_AO=null"
+        );
+        let dir = std::env::temp_dir().join(format!("prism-eq-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = dir.join("a.wav");
+        tone(&a, 6.0, 440.0);
+        let player = Player::new(false, "no", "auto").unwrap();
+        player.load(&[a.to_string_lossy().into_owned()], 0, false).unwrap();
+        std::thread::sleep(Duration::from_millis(600));
+        let mut gains = [0.0; 10];
+        gains[2] = 4.0;
+        player.set_equalizer(&gains);
+        let deck = player.inner.decks[player.inner.active()].clone();
+        let at = deck.get_property::<f64>("time-pos").unwrap();
+        std::thread::sleep(Duration::from_millis(800));
+        assert!(
+            deck.get_property::<f64>("time-pos").unwrap() > at + 0.4,
+            "stopped playing"
+        );
+        let af = deck.get_property::<String>("af").unwrap();
+        assert!(af.contains("equalizer"), "no filter: {af}");
+        player.set_equalizer(&[0.0; 10]);
+        assert!(!deck.get_property::<String>("af").unwrap().contains("equalizer"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

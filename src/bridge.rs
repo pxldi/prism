@@ -107,6 +107,8 @@ pub mod qobject {
         #[qproperty(bool, sidebar_collapsed)]
         /// A desktop notification when the song changes in the background.
         #[qproperty(bool, notifications)]
+        /// The equalizer's ten gains in dB, as a JSON array.
+        #[qproperty(QString, equalizer_json)]
         /// The now-playing visualizer: "galaxy", "trapnation", "ncs" or "off".
         #[qproperty(QString, visualizer)]
         /// The visualizer's newest frame: six bands, onset, brightness,
@@ -227,6 +229,10 @@ pub mod qobject {
 
         #[qinvokable]
         fn set_notifications_enabled(self: Pin<&mut Backend>, enabled: bool);
+
+        /// `gains`: a JSON array of ten numbers in dB.
+        #[qinvokable]
+        fn set_equalizer_gains(self: Pin<&mut Backend>, gains: &QString);
 
         /// Shows the playing song in a desktop notification, with its cover.
         #[qinvokable]
@@ -453,6 +459,7 @@ pub struct BackendRust {
     fades: bool,
     sidebar_collapsed: bool,
     notifications: bool,
+    equalizer_json: QString,
     visualizer: QString,
     viz_frame: QString,
     viz_trace: bool,
@@ -601,6 +608,7 @@ impl Default for BackendRust {
             crossfade: saved.crossfade,
             fades: saved.fades,
             notifications: saved.notifications,
+            equalizer_json: QString::from(&serde_json::to_string(&eq_gains(&saved.equalizer)).unwrap_or_default()),
             // PRISM_SIDEBAR=collapsed lets tools/shot show the narrow sidebar.
             sidebar_collapsed: match std::env::var("PRISM_SIDEBAR") {
                 Ok(v) => v == "collapsed",
@@ -990,6 +998,7 @@ impl qobject::Backend {
                     player.set_repeat(&self.repeat.to_string());
                     player.set_crossfade(self.crossfade);
                     player.set_fades(self.fades);
+                    player.set_equalizer(&self.equalizer());
                     self.as_mut().rust_mut().player = Some(player);
                     let qt = self.qt_thread();
                     let mpris = Mpris::spawn(move |command| {
@@ -1051,6 +1060,7 @@ impl qobject::Backend {
             crossfade: self.crossfade,
             fades: self.fades,
             notifications: self.notifications,
+            equalizer: self.equalizer(),
             sidebar_collapsed: match std::env::var_os("PRISM_SIDEBAR") {
                 Some(_) => state::load().sidebar_collapsed,
                 None => self.sidebar_collapsed,
@@ -1882,6 +1892,20 @@ impl qobject::Backend {
         player.set_blend_next(!follows_on(current, next));
     }
 
+    fn equalizer(&self) -> Vec<f64> {
+        eq_gains(&serde_json::from_str::<Vec<f64>>(&self.equalizer_json.to_string()).unwrap_or_default())
+    }
+
+    fn set_equalizer_gains(mut self: Pin<&mut Self>, gains: &QString) {
+        let gains = eq_gains(&serde_json::from_str::<Vec<f64>>(&gains.to_string()).unwrap_or_default());
+        if let Some(player) = self.player.as_ref() {
+            player.set_equalizer(&gains);
+        }
+        self.as_mut()
+            .set_equalizer_json(QString::from(&serde_json::to_string(&gains).unwrap_or_default()));
+        self.save_state();
+    }
+
     fn set_notifications_enabled(mut self: Pin<&mut Self>, enabled: bool) {
         self.as_mut().set_notifications(enabled);
         self.save_state();
@@ -2470,6 +2494,13 @@ impl qobject::Backend {
 /// blocks the UI and saves never overtake each other.
 /// `next` is the track after `current` on the same album, on the same disc
 /// or the first of the next one.
+/// Ten gains in dB between -12 and 12, whatever the saved list held.
+fn eq_gains(saved: &[f64]) -> Vec<f64> {
+    (0..10)
+        .map(|i| saved.get(i).copied().unwrap_or(0.0).clamp(-12.0, 12.0))
+        .collect()
+}
+
 fn follows_on(current: &QueueEntry, next: &QueueEntry) -> bool {
     if current.album_id.is_empty() || current.album_id != next.album_id {
         return false;
