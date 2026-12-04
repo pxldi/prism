@@ -1,9 +1,15 @@
+// A GUI program on Windows, so starting prism from Explorer or the Start
+// menu opens no console window; see console.rs for the subcommands.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 // capture, mpris, runner and tray speak PipeWire or D-Bus. Elsewhere
 // src/stubs stands in with the same API, so the bridge needs no cfg.
 mod bridge;
 #[cfg_attr(not(target_os = "linux"), path = "stubs/capture.rs")]
 mod capture;
 mod cli;
+#[cfg(windows)]
+mod console;
 mod covers;
 mod credentials;
 mod lyrics;
@@ -25,6 +31,10 @@ mod tray;
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QUrl};
 
 fn main() {
+    #[cfg(windows)]
+    if std::env::args().nth(1).is_some() {
+        console::attach();
+    }
     match std::env::args().nth(1).as_deref() {
         Some("login") => exit_with(cli::login()),
         Some("check") => exit_with(cli::check()),

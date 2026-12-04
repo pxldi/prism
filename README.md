@@ -223,7 +223,10 @@ tools/install --pin
 prism also builds on Windows, without the parts that need KDE, D-Bus or
 PipeWire: no blur behind the window, no window shadow, no tray icon, no
 media keys or song notifications, no KRunner and no visualizer. The login
-goes to the Windows Credential Manager. CI builds it on every push and
+goes to the Windows Credential Manager. prism starts without a console
+window there; `prism check`, `prism api` and the other subcommands still
+print to the terminal they are run from, but log in through the app, not
+`prism login`. CI builds it on every push and
 leaves a ready-to-run zip (`prism-windows`) on the run's page.
 
 To build it yourself you need Rust with the MSVC toolchain, Visual Studio's
