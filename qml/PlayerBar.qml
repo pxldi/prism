@@ -15,12 +15,14 @@ GlassPanel {
     // A click on the bar, away from its controls, opens the now-playing
     // view.
     signal toggleNowPlaying
-    // A narrow pill drops the mini player button, the sleep timer and the
-    // volume slider, a tight one also the times, so the seek bar keeps some
-    // 150 px. Everything else in the row is fixed: about 915 px with all of
-    // it, 705 px narrow, 635 px tight. At its 920 px cap the pill is narrow.
+    // So the seek bar keeps some 140 px, a narrow pill drops the mini player
+    // button and the sleep timer, a tight one also the times, and only a
+    // cramped one the volume slider. The rest of the row is fixed: about
+    // 915 px with everything, 780 narrow, 705 tight, 635 cramped. At its
+    // 920 px cap the pill is narrow.
     readonly property bool narrow: width < 1060
-    readonly property bool tight: width < 860
+    readonly property bool tight: width < 920
+    readonly property bool cramped: width < 800
     signal toggleQueue
     signal openMini
     // The playing track, or null before anything was played.
@@ -467,7 +469,7 @@ GlassPanel {
             LineSlider {
                 anchors.verticalCenter: parent.verticalCenter
                 width: 72
-                visible: !root.compact || !root.narrow
+                visible: !root.compact || !root.cramped
                 value: root.volume
                 accent: root.accent
                 onMoved: v => Backend.setOutputVolume(v)
