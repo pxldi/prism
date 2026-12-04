@@ -4,8 +4,14 @@
 //! mpris-server's `Player` is single-threaded and async, so it lives on its
 //! own thread with a small Tokio runtime. Commands from the bus go out through
 //! a callback; state from the player comes in through a channel.
+//!
+//! The same thread sends the desktop notification for a new song, as it
+//! already has a runtime and the bus.
 
+use std::collections::HashMap;
 use std::sync::Arc;
+
+use mpris_server::zbus::{self, Variant};
 
 use mpris_server::{LoopStatus, Metadata, PlaybackStatus, Player, Time, TrackId};
 
@@ -49,6 +55,14 @@ pub enum Update {
     Shuffle(bool),
     /// "off", "all" or "one"
     Repeat(String),
+    /// A desktop notification for the song that just started; `image` is a
+    /// cover file on disk.
+    Notify {
+        title: String,
+        artist: String,
+        album: String,
+        image: Option<String>,
+    },
 }
 
 pub struct Mpris {
@@ -133,6 +147,7 @@ async fn serve(
 
     tokio::task::spawn_local(player.run());
 
+    let mut notes = Notes::default();
     while let Ok(update) = rx.recv().await {
         let result = match update {
             Update::Status { playing, has_track } => {
@@ -184,12 +199,71 @@ async fn serve(
                 };
                 player.set_loop_status(status).await
             }
+            Update::Notify {
+                title,
+                artist,
+                album,
+                image,
+            } => {
+                let body = match (artist.is_empty(), album.is_empty()) {
+                    (false, false) => format!("{artist} • {album}"),
+                    (false, true) => artist,
+                    _ => album,
+                };
+                notes.show(&title, &body, image.as_deref()).await
+            }
         };
         if let Err(e) = result {
             eprintln!("prism: mpris update: {e}");
         }
     }
     Ok(())
+}
+
+/// org.freedesktop.Notifications, connected on first use. Each new song
+/// replaces the last one's notification instead of stacking up.
+#[derive(Default)]
+struct Notes {
+    bus: Option<zbus::Connection>,
+    last: u32,
+}
+
+impl Notes {
+    async fn show(&mut self, title: &str, body: &str, image: Option<&str>) -> zbus::Result<()> {
+        if self.bus.is_none() {
+            self.bus = Some(zbus::Connection::session().await?);
+        }
+        let Some(bus) = self.bus.as_ref() else {
+            return Ok(());
+        };
+        let mut hints: HashMap<&str, Variant> = HashMap::new();
+        hints.insert("desktop-entry", Variant::from("dev.pxldi.prism"));
+        // Song changes are not worth keeping in the notification history.
+        hints.insert("transient", Variant::from(true));
+        if let Some(image) = image {
+            hints.insert("image-path", Variant::from(image));
+        }
+        let reply = bus
+            .call_method(
+                Some("org.freedesktop.Notifications"),
+                "/org/freedesktop/Notifications",
+                Some("org.freedesktop.Notifications"),
+                "Notify",
+                &(
+                    "prism",
+                    self.last,
+                    "dev.pxldi.prism",
+                    title,
+                    body,
+                    Vec::<&str>::new(),
+                    hints,
+                    5000i32,
+                ),
+            )
+            .await?;
+        self.last = reply.body().deserialize::<u32>()?;
+        Ok(())
+    }
 }
 
 fn track_id(index: usize) -> TrackId {

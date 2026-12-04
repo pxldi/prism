@@ -67,6 +67,7 @@ pub mod qobject {
         #[qproperty(bool, test_menu)]
         #[qproperty(bool, test_playlist)]
         #[qproperty(bool, test_drag)]
+        #[qproperty(bool, test_notify)]
         #[qproperty(bool, test_sync)]
         #[qproperty(bool, test_autoplay)]
         /// PRISM_TEST_ARTIST: artist ids to open in turn, comma-separated.
@@ -104,6 +105,8 @@ pub mod qobject {
         #[qproperty(bool, fades)]
         /// The sidebar shows only icons and covers.
         #[qproperty(bool, sidebar_collapsed)]
+        /// A desktop notification when the song changes in the background.
+        #[qproperty(bool, notifications)]
         /// The now-playing visualizer: "galaxy", "trapnation", "ncs" or "off".
         #[qproperty(QString, visualizer)]
         /// The visualizer's newest frame: six bands, onset, brightness,
@@ -221,6 +224,13 @@ pub mod qobject {
 
         #[qinvokable]
         fn collapse_sidebar(self: Pin<&mut Backend>, collapsed: bool);
+
+        #[qinvokable]
+        fn set_notifications_enabled(self: Pin<&mut Backend>, enabled: bool);
+
+        /// Shows the playing song in a desktop notification, with its cover.
+        #[qinvokable]
+        fn notify_track(self: Pin<&mut Backend>);
 
         #[qinvokable]
         fn set_crossfade_seconds(self: Pin<&mut Backend>, seconds: f64);
@@ -419,6 +429,7 @@ pub struct BackendRust {
     test_menu: bool,
     test_playlist: bool,
     test_drag: bool,
+    test_notify: bool,
     test_sync: bool,
     test_autoplay: bool,
     test_artists: QString,
@@ -441,6 +452,7 @@ pub struct BackendRust {
     crossfade: f64,
     fades: bool,
     sidebar_collapsed: bool,
+    notifications: bool,
     visualizer: QString,
     viz_frame: QString,
     viz_trace: bool,
@@ -566,6 +578,7 @@ impl Default for BackendRust {
             test_menu: std::env::var_os("PRISM_TEST_MENU").is_some(),
             test_playlist: std::env::var_os("PRISM_TEST_PLAYLIST").is_some(),
             test_drag: std::env::var_os("PRISM_TEST_DRAG").is_some(),
+            test_notify: std::env::var_os("PRISM_TEST_NOTIFY").is_some(),
             test_sync: std::env::var_os("PRISM_TEST_SYNC").is_some(),
             test_autoplay: std::env::var_os("PRISM_TEST_AUTOPLAY").is_some(),
             test_artists: QString::from(&std::env::var("PRISM_TEST_ARTIST").unwrap_or_default()),
@@ -587,6 +600,7 @@ impl Default for BackendRust {
             autoplay: saved.autoplay,
             crossfade: saved.crossfade,
             fades: saved.fades,
+            notifications: saved.notifications,
             // PRISM_SIDEBAR=collapsed lets tools/shot show the narrow sidebar.
             sidebar_collapsed: match std::env::var("PRISM_SIDEBAR") {
                 Ok(v) => v == "collapsed",
@@ -1036,6 +1050,7 @@ impl qobject::Backend {
             autoplay: self.autoplay,
             crossfade: self.crossfade,
             fades: self.fades,
+            notifications: self.notifications,
             sidebar_collapsed: match std::env::var_os("PRISM_SIDEBAR") {
                 Some(_) => state::load().sidebar_collapsed,
                 None => self.sidebar_collapsed,
@@ -1865,6 +1880,43 @@ impl qobject::Backend {
             return;
         };
         player.set_blend_next(!follows_on(current, next));
+    }
+
+    fn set_notifications_enabled(mut self: Pin<&mut Self>, enabled: bool) {
+        self.as_mut().set_notifications(enabled);
+        self.save_state();
+    }
+
+    fn notify_track(self: Pin<&mut Self>) {
+        let Some(entry) = usize::try_from(self.queue_index).ok().and_then(|i| self.queue.get(i)) else {
+            return;
+        };
+        let (title, artist, album) = (
+            entry.song.title.clone(),
+            entry.song.artist.clone(),
+            entry.album_name.clone(),
+        );
+        let cover_id = entry.song.cover_art.clone();
+        let client = self.client.clone();
+        let qt = self.qt_thread();
+        // The cover is usually on disk already: the player bar fetched it.
+        std::thread::spawn(move || {
+            let image = client
+                .zip(cover_id)
+                .and_then(|(client, id)| covers::get(&client, &id, 128).ok())
+                .map(|p| p.to_string_lossy().into_owned());
+            qt.queue(move |this| {
+                if let Some(mpris) = this.mpris.as_ref() {
+                    mpris.send(Update::Notify {
+                        title,
+                        artist,
+                        album,
+                        image,
+                    });
+                }
+            })
+            .ok();
+        });
     }
 
     fn collapse_sidebar(mut self: Pin<&mut Self>, collapsed: bool) {
