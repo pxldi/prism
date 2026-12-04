@@ -1624,6 +1624,14 @@ impl qobject::Backend {
         let Some(client) = self.client.clone() else { return };
         let (kind, id) = (kind.to_string(), id.to_string());
         let empty = kind.is_empty();
+        // "queue": the song playing and what comes after it, as the queue
+        // panel shows them.
+        let queued: Vec<String> = match usize::try_from(self.queue_index) {
+            Ok(from) if kind == "queue" => self.queue.iter().skip(from).map(|e| e.song.id.clone()).collect(),
+            _ => vec![],
+        };
+        let opens = empty || kind == "queue";
+        let dry = std::env::var_os("PRISM_DRY_REPORTS").is_some();
         let name = match name.to_string().trim() {
             "" if empty => {
                 let mine = serde_json::from_str::<serde_json::Value>(&self.library_json.to_string())
@@ -1641,12 +1649,23 @@ impl qobject::Backend {
         let qt = self.qt_thread();
         std::thread::spawn(move || {
             let result = (|| {
-                let songs = if empty {
+                let ids: Vec<String> = if empty {
                     vec![]
+                } else if kind == "queue" {
+                    queued
                 } else {
                     fetch_entries(&client, &kind, &id)?
+                        .iter()
+                        .map(|e| e.song.id.clone())
+                        .collect()
                 };
-                let ids: Vec<String> = songs.iter().map(|e| e.song.id.clone()).collect();
+                if dry {
+                    eprintln!(
+                        "prism: report CreatePlaylist {{ name: {name:?}, songs: {} }}",
+                        ids.len()
+                    );
+                    return Ok((None, ids.len()));
+                }
                 let created = client.create_playlist(&name, &ids)?;
                 // Without an id in the answer, the newest playlist of that
                 // name is the one just made.
@@ -1664,8 +1683,12 @@ impl qobject::Backend {
             qt.queue(move |mut this| match result {
                 Ok((created, n)) => {
                     this.as_mut().reload_library();
-                    if empty {
-                        this.as_mut().notify(&format!("Created {name}"));
+                    if opens {
+                        this.as_mut().notify(&if empty {
+                            format!("Created {name}")
+                        } else {
+                            format!("Saved the queue as \"{name}\"")
+                        });
                         if let Some(id) = created {
                             this.open_playlist(&QString::from(&id));
                         }

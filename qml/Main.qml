@@ -1539,6 +1539,9 @@ Window {
                 // The timer runs, so the menu shows how to turn it off.
                 SleepTimer.start(30);
                 Menus.open("sleep", {}, player, player.width - 180, 0);
+            } else if (Backend.shotMenu === "savequeue") {
+                // With PLAY, which makes the save a dry report.
+                Backend.createPlaylist("Queue test", "queue", "");
             } else if (Backend.shotMenu === "mini") {
                 // Without minimizing the main window: a minimized window
                 // stops the frames the shot waits for.
