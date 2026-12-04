@@ -30,6 +30,16 @@ pub struct AlbumSummary {
     pub year: Option<i32>,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Genre {
+    pub value: String,
+    #[serde(default)]
+    pub album_count: u32,
+    #[serde(default)]
+    pub song_count: u32,
+}
+
 /// A starred album in the library; `release_types` says album, EP, single.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -274,6 +284,23 @@ impl Client {
         serde_json::from_value(list).map_err(|e| format!("getAlbumList2: {e}"))
     }
 
+    /// Albums tagged with a genre, in the server's order.
+    pub fn albums_by_genre(&self, genre: &str, size: u32) -> Result<Vec<AlbumSummary>, String> {
+        let size = size.to_string();
+        let v = self.call(
+            "getAlbumList2",
+            &[("type", "byGenre"), ("genre", genre), ("size", &size)],
+        )?;
+        let list = v.pointer("/albumList2/album").cloned().unwrap_or(Value::Array(vec![]));
+        serde_json::from_value(list).map_err(|e| format!("getAlbumList2: {e}"))
+    }
+
+    pub fn genres(&self) -> Result<Vec<Genre>, String> {
+        let v = self.call("getGenres", &[])?;
+        let list = v.pointer("/genres/genre").cloned().unwrap_or(Value::Array(vec![]));
+        serde_json::from_value(list).map_err(|e| format!("getGenres: {e}"))
+    }
+
     pub fn album(&self, id: &str) -> Result<Album, String> {
         let v = self.call("getAlbum", &[("id", id)])?;
         let album = v.get("album").cloned().ok_or("getAlbum: no album")?;
@@ -459,6 +486,15 @@ impl Client {
 
     pub fn random_songs(&self, size: u32) -> Result<Vec<Song>, String> {
         self.song_list("getRandomSongs", "/randomSongs/song", &[("size", &size.to_string())])
+    }
+
+    /// A random pick of a genre's songs: the genre mix.
+    pub fn random_songs_in(&self, genre: &str, size: u32) -> Result<Vec<Song>, String> {
+        self.song_list(
+            "getRandomSongs",
+            "/randomSongs/song",
+            &[("size", &size.to_string()), ("genre", genre)],
+        )
     }
 
     fn song_list(&self, method: &str, pointer: &str, params: &[(&str, &str)]) -> Result<Vec<Song>, String> {

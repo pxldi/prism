@@ -27,7 +27,14 @@ ListView {
     // Songs from different albums (liked songs, a playlist): rows show
     // cover and album.
     readonly property bool artist: album?.kind === "artist"
-    readonly property bool mixed: liked || artist || album?.kind === "playlist"
+    // A genre: a random mix of its songs, then its albums.
+    readonly property bool genre: album?.kind === "genre"
+    readonly property bool mixed: liked || artist || genre || album?.kind === "playlist"
+    // A genre's mix shows ten rows until "See all"; play takes all of it.
+    property bool expanded: false
+    readonly property int rowLimit: genre && !expanded ? 10 : -1
+    // Its albums come 60 at a time.
+    property int genreCards: 60
     readonly property bool coverReady: liked || (headerItem?.coverReady ?? false)
     // Playback state of this page, for the play button and the rows.
     readonly property bool queued: album !== null && Backend.queueSource === album.id
@@ -67,6 +74,8 @@ ListView {
     property string sortedFor: ""
     onAlbumChanged: {
         renaming = false;
+        expanded = false;
+        genreCards = 60;
         if ((album?.id ?? "") === sortedFor)
             return;
         sortedFor = album?.id ?? "";
@@ -146,7 +155,7 @@ ListView {
     Shortcut {
         sequence: "Ctrl+A"
         enabled: root.visible && root.keysEnabled && !root.renaming && !root.filterOpen && root.tracks.length > 0
-        onActivated: root.picked = root.tracks.map((t, i) => i)
+        onActivated: root.picked = root.tracks.map((t, i) => i).slice(0, root.count)
     }
     Shortcut {
         sequence: "Escape"
@@ -162,7 +171,7 @@ ListView {
             Backend.playAlbum(i);
     }
 
-    model: tracks
+    model: rowLimit > 0 ? tracks.slice(0, rowLimit) : tracks
     cacheBuffer: 600
     reuseItems: true
 
@@ -202,7 +211,7 @@ ListView {
             RoundImage {
                 id: cover
                 anchors.fill: parent
-                visible: !root.liked
+                visible: !root.liked && !root.genre
                 radius: root.artist ? width / 2 : 12
                 // Small cached cover first, the 1000 px one once it is there.
                 source: root.liked ? "" : Backend.pageCover
@@ -232,6 +241,48 @@ ListView {
             }
         }
 
+        // Genres: a tile in the page's colors with one album tilted into
+        // the corner, like the tiles on the search page.
+        Rectangle {
+            id: genreTile
+            parent: coverBox
+            anchors.fill: parent
+            visible: root.genre
+            readonly property color base: Theme.genreColor(root.accent, root.album?.name)
+            radius: 12
+            gradient: Gradient {
+                orientation: Gradient.Vertical
+                GradientStop { position: 0.0; color: Qt.lighter(genreTile.base, 1.15) }
+                GradientStop { position: 1.0; color: Qt.darker(genreTile.base, 1.5) }
+            }
+            layer.enabled: visible
+            layer.effect: MultiEffect {
+                maskEnabled: true
+                maskSource: genreMask
+                maskThresholdMin: 0.5
+                maskSpreadAtMin: 1.0
+            }
+            Image {
+                width: 150; height: 150
+                x: parent.width - 112
+                y: parent.height - 124
+                rotation: 25
+                source: root.genre ? Backend.pageCover : ""
+                sourceSize: Qt.size(300, 300)
+                asynchronous: true
+                mipmap: true
+                antialiasing: true
+            }
+        }
+        Item {
+            id: genreMask
+            parent: coverBox
+            anchors.fill: parent
+            visible: false
+            layer.enabled: root.genre
+            Rectangle { anchors.fill: parent; radius: 12 }
+        }
+
         Column {
             anchors.left: coverBox.right
             anchors.leftMargin: 28
@@ -241,7 +292,8 @@ ListView {
             spacing: 10
 
             Text {
-                text: root.artist ? qsTr("Artist") : (root.mixed ? qsTr("Playlist") : qsTr("Album"))
+                text: root.artist ? qsTr("Artist") : root.genre ? qsTr("Genre")
+                    : (root.mixed ? qsTr("Playlist") : qsTr("Album"))
                 color: Theme.text
                 font.family: Theme.font
                 font.pixelSize: 14
@@ -309,7 +361,7 @@ ListView {
                 spacing: 6
                 topPadding: 6
                 ArtistLinks {
-                    visible: !root.artist
+                    visible: !root.artist && !root.genre
                     credit: root.liked ? qsTr("Your favorites")
                         : (root.album?.kind === "playlist" ? (root.album?.owner ?? "") : (root.album?.artist ?? ""))
                     // An album's artists lead to their pages.
@@ -323,6 +375,8 @@ ListView {
                 Text {
                     readonly property var a: root.album
                     text: !a ? "" : root.artist ? qsTr("%n releases", "", a.releaseCount ?? 0)
+                        : root.genre ? [qsTr("%n albums", "", a.albumCount ?? 0),
+                                        a.songCount ? qsTr("%n songs", "", a.songCount) : ""].filter(x => x).join("  •  ")
                         : [a.year, qsTr("%n songs", "", a.tracks.length), Icons.longDuration(a.duration)]
                               .filter(x => x).map(x => "• " + x).join("  ")
                     color: Theme.textDim
@@ -556,12 +610,43 @@ ListView {
         width: root.width
         spacing: 0
 
+        // "See all" under a genre's first ten songs.
+        Text {
+            x: 32 + 16
+            topPadding: 12
+            visible: root.genre && (root.album?.tracks.length ?? 0) > 10
+            text: root.expanded ? qsTr("Show less") : qsTr("See all %n songs", "", root.album?.tracks.length ?? 0)
+            color: seeAll.hovered ? Theme.text : Theme.textDim
+            font.family: Theme.font
+            font.pixelSize: 14
+            font.weight: Font.Bold
+            HoverHandler { id: seeAll; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: root.expanded = !root.expanded }
+        }
+
         Cards {
             x: 32; width: root.width - 64; topPadding: 28
             title: qsTr("Albums")
-            items: root.artist ? root.releaseCards(root.album?.albums) : []
+            items: root.artist ? root.releaseCards(root.album?.albums)
+                 : root.genre ? (root.album?.albums ?? []).slice(0, root.genreCards).map(
+                       r => ({ id: r.id, name: r.name, coverId: r.coverId,
+                               sub: [r.year, r.artist].filter(x => x).join(" • ") }))
+                 : []
             onOpened: id => Backend.openAlbum(id)
         }
+        Text {
+            x: 32 + 8
+            topPadding: 12
+            visible: root.genre && (root.album?.albums.length ?? 0) > root.genreCards
+            text: qsTr("Show more albums")
+            color: moreAlbums.hovered ? Theme.text : Theme.textDim
+            font.family: Theme.font
+            font.pixelSize: 14
+            font.weight: Font.Bold
+            HoverHandler { id: moreAlbums; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: root.genreCards += 60 }
+        }
+
         Cards {
             x: 32; width: root.width - 64; topPadding: 28
             title: qsTr("Singles and EPs")

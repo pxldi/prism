@@ -23,6 +23,8 @@ artists, newest first, with a filter for each kind. It collapses to a strip
 of icons and covers (Alt+Shift+S) and stays that way. Back and forward work
 through the header arrows, the mouse side buttons and Alt+Left/Right.
 Changes made in other clients show up when you come back to the window.
+An empty search shows your library's biggest genres as tiles. A genre
+opens a random mix of its songs and all its albums, newest first.
 
 ![Album page while playing](docs/screenshots/album.webp)
 

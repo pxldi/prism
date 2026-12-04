@@ -15,6 +15,7 @@ Item {
     signal openArtist(string id)
     signal openAlbum(string id)
     signal openPlaylist(string id)
+    signal openGenre(string name)
     // The back and forward arrows; Main keeps the history.
     property bool canGoBack: false
     property bool canGoForward: false
@@ -39,6 +40,9 @@ Item {
     readonly property var playlists: query === "" ? []
         : library.filter(i => i.kind === "playlist" && i.name.toLowerCase().includes(query.toLowerCase()))
     readonly property string nowId: JSON.parse(Backend.nowJson)?.id ?? ""
+    // Genre tiles for an empty field, loaded the first time search shows.
+    readonly property var genres: JSON.parse(Backend.genresJson) ?? []
+    onVisibleChanged: if (visible) Backend.loadGenres()
 
     NavArrows {
         id: arrows
@@ -136,11 +140,10 @@ Item {
             Text {
                 x: 32
                 topPadding: 40
-                visible: root.query === "" || (root.found !== null && root.found.songs.length === 0
+                visible: root.query !== "" && root.found !== null && root.found.songs.length === 0
                          && root.found.artists.length === 0 && root.found.albums.length === 0
-                         && root.playlists.length === 0)
-                text: root.query === "" ? qsTr("Search songs, artists, albums and your playlists.")
-                                        : qsTr("Nothing found for “%1”.").arg(root.query)
+                         && root.playlists.length === 0
+                text: qsTr("Nothing found for “%1”.").arg(root.query)
                 color: Theme.textDim
                 font.family: Theme.font
                 font.pixelSize: 16
@@ -201,6 +204,46 @@ Item {
                 kind: "playlist"
                 items: root.playlists.map(p => ({ id: p.id, name: p.name, coverId: p.coverId, sub: p.by }))
                 onOpened: id => root.openPlaylist(id)
+            }
+
+            // An empty field browses by genre, like Spotify's "Browse all".
+            Column {
+                id: browse
+                x: 32
+                width: column.width - 64
+                topPadding: 8
+                spacing: 14
+                visible: root.query === ""
+                readonly property int columns: Math.max(2, Math.floor((width + 16) / (220 + 16)))
+                readonly property real tileWidth: (width - (columns - 1) * 16) / columns
+
+                Text {
+                    text: qsTr("Browse all")
+                    color: Theme.text
+                    font.family: Theme.font
+                    font.pixelSize: 22
+                    font.weight: Font.Bold
+                }
+                Text {
+                    visible: root.genres.length === 0
+                    text: Backend.genresJson === "null" ? qsTr("Loading genres…") : qsTr("The server lists no genres.")
+                    color: Theme.textDim
+                    font.family: Theme.font
+                    font.pixelSize: 15
+                }
+                Flow {
+                    width: parent.width
+                    spacing: 16
+                    Repeater {
+                        model: browse.visible ? root.genres : []
+                        GenreTile {
+                            required property var modelData
+                            width: browse.tileWidth
+                            genre: modelData
+                            onOpened: root.openGenre(modelData.name)
+                        }
+                    }
+                }
             }
 
             Item { width: 1; height: root.bottomInset + 32 }
