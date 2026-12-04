@@ -1,4 +1,5 @@
-//! Server login, kept in the Secret Service keyring (KWallet on Plasma).
+//! Server login, kept in the Secret Service keyring (KWallet on Plasma), or
+//! in the Credential Manager on Windows.
 
 use std::sync::Once;
 
@@ -27,9 +28,16 @@ fn account() -> String {
 fn entry() -> Result<Entry, String> {
     static INIT: Once = Once::new();
     let mut err = None;
+    #[cfg(target_os = "linux")]
     INIT.call_once(|| match zbus_secret_service_keyring_store::Store::new() {
         Ok(store) => keyring_core::set_default_store(store),
         Err(e) => err = Some(format!("Secret Service not reachable: {e}")),
+    });
+    // Windows keeps it in the Credential Manager.
+    #[cfg(windows)]
+    INIT.call_once(|| match windows_native_keyring_store::Store::new() {
+        Ok(store) => keyring_core::set_default_store(store),
+        Err(e) => err = Some(format!("Credential Manager not reachable: {e}")),
     });
     if let Some(e) = err {
         return Err(e);

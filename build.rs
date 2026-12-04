@@ -66,9 +66,14 @@ fn main() {
         "bloom.frag",
     ]);
 
-    // KWindowSystem ships no pkg-config file, only CMake config, so its
-    // include path and library are named here directly.
-    println!("cargo::rustc-link-lib=KF6WindowSystem");
+    // Window effects go through KWin on Linux; elsewhere a plain Qt version
+    // stands in.
+    let linux = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux");
+    if linux {
+        // KWindowSystem ships no pkg-config file, only CMake config, so its
+        // include path and library are named here directly.
+        println!("cargo::rustc-link-lib=KF6WindowSystem");
+    }
     // The app icon, for the window: KWin shows it in the task bar. A PNG,
     // since QtSvg cannot draw the SVG's clip paths and filters.
     let icon = "data/icons/hicolor/256x256/apps/dev.pxldi.prism.png";
@@ -88,17 +93,46 @@ fn main() {
     .files(["src/bridge.rs"])
     .qt_module("Gui")
     .qt_module("Quick")
-    .qt_module("DBus")
     .include_dir("cpp")
-    .cpp_file("cpp/window_effects.cpp")
     .qrc_resources(QResources::new().resource(QResource::new().files(resources)));
-    // SAFETY: only adds an include path to the C++ compiler.
-    let builder = unsafe {
-        builder.cc_builder(|cc| {
-            cc.include("/usr/include/KF6/KWindowSystem");
-        })
+    let builder = if linux {
+        let builder = builder.qt_module("DBus").cpp_file("cpp/window_effects.cpp");
+        // SAFETY: only adds an include path to the C++ compiler.
+        unsafe {
+            builder.cc_builder(|cc| {
+                cc.include("/usr/include/KF6/KWindowSystem");
+            })
+        }
+    } else {
+        builder.cpp_file("cpp/window_effects_portable.cpp")
     };
     builder.build();
+}
+
+/// Where Qt's shader baker lives when QSB does not say. Arch puts it in
+/// /usr/lib/qt6/bin; a Qt from the online installer (Windows) keeps it next
+/// to qmake, so that qmake is asked, the same one cxx-qt-build uses.
+fn default_qsb() -> String {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+        return "/usr/lib/qt6/bin/qsb".into();
+    }
+    let candidates = match std::env::var("QMAKE") {
+        Ok(qmake) => vec![qmake],
+        Err(_) => vec!["qmake6".into(), "qmake".into()],
+    };
+    for qmake in candidates {
+        let Ok(out) = Command::new(&qmake).args(["-query", "QT_HOST_BINS"]).output() else {
+            continue;
+        };
+        if out.status.success() {
+            let bins = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            return PathBuf::from(bins)
+                .join(format!("qsb{}", std::env::consts::EXE_SUFFIX))
+                .display()
+                .to_string();
+        }
+    }
+    panic!("qsb not found: put qmake on PATH, or set QMAKE or QSB");
 }
 
 /// Bakes GLSL shaders into .qsb files with Qt's shader baker. They land in
@@ -106,7 +140,7 @@ fn main() {
 fn compile_shaders(names: &[&str]) -> Vec<QResourceFile> {
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("shaders");
     std::fs::create_dir_all(&out).unwrap();
-    let qsb = std::env::var("QSB").unwrap_or_else(|_| "/usr/lib/qt6/bin/qsb".into());
+    let qsb = std::env::var("QSB").unwrap_or_else(|_| default_qsb());
     names
         .iter()
         .map(|name| {

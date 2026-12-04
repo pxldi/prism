@@ -218,6 +218,28 @@ bar on your primary screen:
 tools/install --pin
 ```
 
+### Windows (experimental)
+
+prism also builds on Windows, without the parts that need KDE, D-Bus or
+PipeWire: no blur behind the window, no window shadow, no tray icon, no
+media keys or song notifications, no KRunner and no visualizer. The login
+goes to the Windows Credential Manager. CI builds it on every push and
+leaves a ready-to-run zip (`prism-windows`) on the run's page.
+
+To build it yourself you need Rust with the MSVC toolchain, Visual Studio's
+C++ build tools, Qt 6.12 for MSVC 2022 with the Qt Shader Tools and Qt Image
+Formats modules, and a libmpv build with an MSVC import library `mpv.lib`
+(the `windows` job in `.github/workflows/build.yml` makes one from
+[shinchiro's builds](https://github.com/shinchiro/mpv-winbuild-cmake)). With
+Qt's `bin` folder on `PATH` and the folder holding `mpv.lib` in `LIB`:
+
+```sh
+cargo build --release
+windeployqt --release --qmldir qml target/release/prism.exe
+```
+
+`libmpv-2.dll` goes next to `prism.exe`.
+
 ## Development
 
 - `tools/shot out.png` starts prism in a nested headless KWin at a fixed
