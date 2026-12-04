@@ -74,13 +74,54 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Qt
-        uses: jurplel/install-qt-action@v4
+      # Qt 6.12 moved each compiler into its own repository folder, which
+      # aqtinstall (and so install-qt-action) cannot read yet. The packages
+      # come straight from that folder's Updates.xml instead.
+      - name: Cache Qt
+        id: qt-cache
+        uses: actions/cache@v4
         with:
-          version: "6.12.1"
-          arch: win64_msvc2022_64
-          modules: qtshadertools qtimageformats
-          cache: true
+          path: ${{ runner.temp }}/Qt
+          key: qt-6.12.1-msvc2022_64-shadertools-imageformats
+
+      - name: Install Qt
+        if: steps.qt-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $ProgressPreference = "SilentlyContinue"
+          $tag = "6121"
+          $repo = "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_$tag/qt6_${tag}_msvc2022_64"
+          $want = @(
+            "qt.qt6.$tag.win64_msvc2022_64",
+            "qt.qt6.$tag.addons.qtshadertools.win64_msvc2022_64",
+            "qt.qt6.$tag.addons.qtimageformats.win64_msvc2022_64"
+          )
+          $dir = "$env:RUNNER_TEMP\Qt"
+          [xml]$updates = Invoke-RestMethod "$repo/Updates.xml"
+          $packages = @($updates.Updates.PackageUpdate | Where-Object { $want -contains $_.Name })
+          if ($packages.Count -ne $want.Count) { throw "Qt packages missing from Updates.xml" }
+          foreach ($p in $packages) {
+            # Docs and translations are not needed to build.
+            $archives = $p.DownloadableArchives.Split(",").Trim() | Where-Object { $_ -and $_ -notmatch "^qt(doc|translations)-" }
+            foreach ($a in $archives) {
+              $url = "$repo/$($p.Name)/$($p.Version)$a"
+              $file = "$env:RUNNER_TEMP\$a"
+              Invoke-WebRequest $url -OutFile $file
+              Invoke-WebRequest "$url.sha1" -OutFile "$file.sha1"
+              $sha = ((Get-Content -Raw "$file.sha1").Trim() -split "\s+")[0]
+              if ((Get-FileHash $file -Algorithm SHA1).Hash -ne $sha.ToUpper()) { throw "SHA-1 mismatch for $a" }
+              7z x $file "-o$dir" -y | Out-Null
+            }
+          }
+
+      - name: Put Qt on PATH
+        shell: pwsh
+        run: |
+          $qmake = Get-ChildItem "$env:RUNNER_TEMP\Qt" -Recurse -Filter qmake.exe | Select-Object -First 1
+          if (-not $qmake) { throw "qmake.exe not found in the Qt install" }
+          & $qmake.FullName -query QT_VERSION
+          $qmake.DirectoryName >> $env:GITHUB_PATH
+          "QMAKE=$($qmake.FullName)" >> $env:GITHUB_ENV
 
       # shinchiro's builds are the usual libmpv for Windows. They ship a
       # MinGW import library, so MSVC gets its own from the DLL's exports.
