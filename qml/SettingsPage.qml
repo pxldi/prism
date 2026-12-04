@@ -108,6 +108,28 @@ Item {
             }
             Note { text: qsTr("Album keeps the loudness steps an album has between its songs; Track levels every song alike.") }
 
+            Label { text: qsTr("Crossfade"); topPadding: 14 }
+            Row {
+                x: 32
+                spacing: 8
+                Repeater {
+                    model: [0, 2, 4, 6, 8, 12]
+                    Pill {
+                        required property int modelData
+                        label: modelData === 0 ? qsTr("Off") : qsTr("%1 s").arg(modelData)
+                        selected: Math.round(Backend.crossfade) === modelData
+                        onClicked: Backend.setCrossfadeSeconds(modelData)
+                    }
+                }
+            }
+            Note { text: qsTr("The end of a song fades into the start of the next. Songs that run into each other on an album play without a gap instead.") }
+
+            Toggle {
+                label: qsTr("Fade on pause, play and skip")
+                checked: Backend.fades
+                onToggled: Backend.setFadesEnabled(!Backend.fades)
+            }
+
             Label { text: qsTr("Output"); topPadding: 14 }
             Repeater {
                 model: root.devices

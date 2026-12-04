@@ -97,6 +97,10 @@ pub mod qobject {
         #[qproperty(bool, translucent_window)]
         /// Similar songs follow when the queue runs out.
         #[qproperty(bool, autoplay)]
+        /// Seconds two songs overlap at a change of song; 0 is off.
+        #[qproperty(f64, crossfade)]
+        /// Short fades on pause, play and skip.
+        #[qproperty(bool, fades)]
         /// The now-playing visualizer: "galaxy", "trapnation", "ncs" or "off".
         #[qproperty(QString, visualizer)]
         /// The visualizer's newest frame: six bands, onset, brightness,
@@ -204,6 +208,12 @@ pub mod qobject {
 
         #[qinvokable]
         fn set_autoplay_enabled(self: Pin<&mut Backend>, enabled: bool);
+
+        #[qinvokable]
+        fn set_crossfade_seconds(self: Pin<&mut Backend>, seconds: f64);
+
+        #[qinvokable]
+        fn set_fades_enabled(self: Pin<&mut Backend>, enabled: bool);
 
         #[qinvokable]
         fn set_visualizer_style(self: Pin<&mut Backend>, style: &QString);
@@ -414,6 +424,8 @@ pub struct BackendRust {
     lrclib: bool,
     translucent_window: bool,
     autoplay: bool,
+    crossfade: f64,
+    fades: bool,
     visualizer: QString,
     viz_frame: QString,
     viz_trace: bool,
@@ -557,6 +569,8 @@ impl Default for BackendRust {
             lrclib: saved.lrclib,
             translucent_window: saved.translucent,
             autoplay: saved.autoplay,
+            crossfade: saved.crossfade,
+            fades: saved.fades,
             visualizer: QString::from(&saved.visualizer),
             viz_frame: QString::default(),
             viz_trace: std::env::var_os("PRISM_VIZ_TRACE").is_some(),
@@ -939,6 +953,8 @@ impl qobject::Backend {
                     });
                     player.set_volume(self.volume);
                     player.set_repeat(&self.repeat.to_string());
+                    player.set_crossfade(self.crossfade);
+                    player.set_fades(self.fades);
                     self.as_mut().rust_mut().player = Some(player);
                     let qt = self.qt_thread();
                     let mpris = Mpris::spawn(move |command| {
@@ -997,6 +1013,8 @@ impl qobject::Backend {
             audio_device: self.audio_device.to_string(),
             lrclib: self.lrclib,
             autoplay: self.autoplay,
+            crossfade: self.crossfade,
+            fades: self.fades,
             // A screenshot's style (PRISM_VIZ) is not the owner's choice.
             visualizer: match std::env::var_os("PRISM_VIZ") {
                 Some(_) => state::load().visualizer,
@@ -1057,6 +1075,7 @@ impl qobject::Backend {
             .collect();
         let json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".into());
         self.as_mut().set_queue_json(QString::from(&json));
+        self.update_blend();
     }
 
     fn toggle_shuffle(mut self: Pin<&mut Self>) {
@@ -1120,6 +1139,7 @@ impl qobject::Backend {
         }
         self.as_mut().set_repeat(QString::from(mode));
         self.save_state();
+        self.update_blend();
         self.as_mut().maybe_autoplay();
     }
 
@@ -1786,6 +1806,42 @@ impl qobject::Backend {
         }
     }
 
+    fn set_crossfade_seconds(mut self: Pin<&mut Self>, seconds: f64) {
+        let seconds = seconds.clamp(0.0, 12.0);
+        if let Some(player) = self.player.as_ref() {
+            player.set_crossfade(seconds);
+        }
+        self.as_mut().set_crossfade(seconds);
+        self.save_state();
+    }
+
+    fn set_fades_enabled(mut self: Pin<&mut Self>, enabled: bool) {
+        if let Some(player) = self.player.as_ref() {
+            player.set_fades(enabled);
+        }
+        self.as_mut().set_fades(enabled);
+        self.save_state();
+    }
+
+    /// Tells the player whether the next song may blend into this one: not
+    /// when it is the next track of the same album, which may run straight
+    /// into it (a live record, a DJ mix).
+    fn update_blend(&self) {
+        let Some(player) = self.player.as_ref() else { return };
+        let Ok(i) = usize::try_from(self.queue_index) else {
+            return;
+        };
+        let next = match self.queue.get(i + 1) {
+            Some(next) => Some(next),
+            None if self.repeat.to_string() == "all" => self.queue.first(),
+            None => None,
+        };
+        let (Some(current), Some(next)) = (self.queue.get(i), next) else {
+            return;
+        };
+        player.set_blend_next(!follows_on(current, next));
+    }
+
     fn set_autoplay_enabled(mut self: Pin<&mut Self>, enabled: bool) {
         self.as_mut().set_autoplay(enabled);
         self.save_state();
@@ -2287,6 +2343,7 @@ impl qobject::Backend {
                 let playing = has_track && !self.paused;
                 self.as_mut().set_playing(playing);
                 self.publish_status();
+                self.update_blend();
                 reports
             }
             PlayerEvent::Idle(idle) => {
@@ -2317,6 +2374,20 @@ impl qobject::Backend {
 
 /// One thread sends reports to the server in order, so a slow request never
 /// blocks the UI and saves never overtake each other.
+/// `next` is the track after `current` on the same album, on the same disc
+/// or the first of the next one.
+fn follows_on(current: &QueueEntry, next: &QueueEntry) -> bool {
+    if current.album_id.is_empty() || current.album_id != next.album_id {
+        return false;
+    }
+    let (Some(track), Some(next_track)) = (current.song.track, next.song.track) else {
+        return false;
+    };
+    let disc = current.song.disc_number.unwrap_or(1);
+    let next_disc = next.song.disc_number.unwrap_or(1);
+    (next_disc == disc && next_track == track + 1) || (next_disc == disc + 1 && next_track == 1)
+}
+
 fn spawn_reporter(client: Arc<Client>) -> Sender<Report> {
     let (tx, rx) = mpsc::channel::<Report>();
     // Tests set PRISM_DRY_REPORTS so they neither count plays nor overwrite
@@ -2873,7 +2944,32 @@ fn shuffle_in_place(items: &mut [usize]) {
 
 #[cfg(test)]
 mod tests {
-    use super::remove_entry;
+    use super::{QueueEntry, follows_on, remove_entry};
+
+    fn track(album: &str, disc: i32, track: i32) -> QueueEntry {
+        let song = serde_json::from_value(serde_json::json!({
+            "id": format!("{album}-{disc}-{track}"), "title": "t",
+            "albumId": album, "track": track, "discNumber": disc,
+        }))
+        .unwrap();
+        QueueEntry {
+            song,
+            album_id: album.into(),
+            album_name: String::new(),
+            cover: None,
+            autoplay: false,
+            by_hand: false,
+        }
+    }
+
+    #[test]
+    fn only_the_next_track_of_the_same_album_follows_on() {
+        assert!(follows_on(&track("a", 1, 3), &track("a", 1, 4)));
+        assert!(follows_on(&track("a", 1, 12), &track("a", 2, 1)));
+        assert!(!follows_on(&track("a", 1, 3), &track("a", 1, 5)));
+        assert!(!follows_on(&track("a", 1, 3), &track("b", 1, 4)));
+        assert!(!follows_on(&track("", 1, 3), &track("", 1, 4)));
+    }
 
     #[test]
     fn normalizes_what_people_type_for_a_server() {
