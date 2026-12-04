@@ -92,12 +92,21 @@ Item {
     // clicks and hover on it must not reach what lies below. Its own
     // controls sit above this.
     property bool blocking: false
+    // Fades the glass itself, not the content: for a panel that sits over
+    // the now-playing screen, which is not in `backdrop`.
+    property real glassOpacity: 1
     HoverHandler { enabled: root.blocking; blocking: true }
     MouseArea {
         anchors.fill: parent
         enabled: root.blocking
         acceptedButtons: Qt.AllButtons
     }
+
+    Item {
+        id: glass
+        anchors.fill: parent
+        opacity: root.glassOpacity
+        visible: opacity > 0
 
     // The scene under the panel is partly transparent, so the blurred copy
     // alone would let the sharp original show through. This base hides it.
@@ -243,6 +252,8 @@ Item {
         property color color1: root.coverColors[1] ?? root.accent
         property color color2: root.coverColors[2] ?? root.accent
         fragmentShader: "qrc:/qt/qml/dev/pxldi/prism/shaders/edge.frag.qsb"
+    }
+
     }
 
     Item {
