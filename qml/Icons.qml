@@ -23,6 +23,8 @@ QtObject {
     readonly property string minimize: "M6 11.25h12v1.5H6z"
     readonly property string maximize: "M6.5 6.5h11v11h-11zM8 8v8h8V8z"
     readonly property string restore: "M8.5 5h10.5v10.5h-2.5v-1.5h1V6.5H10v1H8.5zM5 8.5h10.5V19H5zm1.5 1.5v7.5H14V10z"
+    // Points left: folds the sidebar; turned around, unfolds it.
+    readonly property string fold: "M17.59 18 19 16.59 14.42 12 19 7.41 17.59 6l-6 6zM11 18l1.41-1.41L7.83 12l4.58-4.59L11 6l-6 6z"
     readonly property string collapse: "M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z"
     readonly property string close: "M7.05 6 6 7.05 10.95 12 6 16.95 7.05 18 12 13.05 16.95 18 18 16.95 13.05 12 18 7.05 16.95 6 12 10.95z"
     readonly property string repeatOne: "M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2zm-4-2V9h-1l-2 1v1h1.5v4z"

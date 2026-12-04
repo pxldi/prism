@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import dev.pxldi.prism
 
 // One glass panel: navigation on top, a divider, then the library
@@ -27,6 +28,27 @@ Item {
     property string currentId
     property color accent
     signal itemClicked(string kind, string id)
+    // 0 is the full sidebar, 1 the narrow strip of icons and covers; Main.qml
+    // animates it, so every part below moves with the panel's width.
+    property real fold: 0
+    readonly property bool folded: fold > 0.99
+    // Text fades out in the first half of the fold and back in during the
+    // second half of the unfold, so it never overflows the narrowing panel.
+    readonly property real textOpacity: Math.max(0, 1 - fold * 2)
+    signal toggleFold
+
+    // The item under the pointer and its name, for the tooltip beside the
+    // narrow strip.
+    property Item tipItem: null
+    property string tipText
+    function showTip(item, text, on) {
+        if (on) {
+            tipText = text;
+            tipItem = item;
+        } else if (tipItem === item) {
+            tipItem = null;
+        }
+    }
 
     GlassPanel {
         backdrop: root.backdrop
@@ -55,6 +77,7 @@ Item {
                     width: parent.width
                     icon: modelData.icon
                     label: modelData.label
+                    tipped: root.folded
                     active: root.view === modelData.target
                     onClicked: root.navigate(modelData.target)
                 }
@@ -79,23 +102,46 @@ Item {
             width: parent.width - 24
             icon: Icons.library
             label: qsTr("Your Library")
+            iconOpacity: root.textOpacity
+            onClicked: root.toggleFold()
         }
         IconButton {
-            anchors.right: libraryHeader.right
-            anchors.rightMargin: 2
+            anchors.right: foldButton.left
             anchors.verticalCenter: libraryHeader.verticalCenter
             width: 34; height: 34
             icon: Icons.plus
             iconSize: 20
+            opacity: root.textOpacity
+            visible: opacity > 0
             onClicked: Backend.createPlaylist("", "", "")
+        }
+        // Folds the sidebar. It ends up centered on the strip, pointing the
+        // other way.
+        IconButton {
+            id: foldButton
+            readonly property real openX: libraryHeader.x + libraryHeader.width - width - 2
+            x: openX + ((parent.width - width) / 2 - openX) * root.fold
+            anchors.verticalCenter: libraryHeader.verticalCenter
+            width: 34; height: 34
+            icon: Icons.fold
+            iconSize: 20
+            rotation: 180 * root.fold
+            onClicked: root.toggleFold()
+            onHoveredChanged: root.showTip(foldButton, root.folded ? qsTr("Expand the library")
+                                                                   : qsTr("Collapse the library"), hovered)
         }
 
         // Filter chips: one kind at a time; a second click shows all again.
         Row {
             id: chips
             anchors.top: libraryHeader.bottom
-            anchors.topMargin: 4
+            anchors.topMargin: 4 * (1 - root.fold)
             x: 16
+            width: parent.width - 32
+            height: 30 * (1 - root.fold)
+            clip: true
+            opacity: root.textOpacity
+            visible: opacity > 0
             spacing: 8
             Repeater {
                 model: [
@@ -133,7 +179,7 @@ Item {
         ListView {
             id: list
             anchors.top: chips.bottom
-            anchors.topMargin: 10
+            anchors.topMargin: 10 - 4 * root.fold
             anchors.bottom: parent.bottom
             anchors.left: parent.left
             anchors.right: parent.right
@@ -156,6 +202,7 @@ Item {
                 readonly property bool hovered: hover.hovered
 
                 HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
+                onHoveredChanged: root.showTip(entry, modelData.name, hovered && root.folded)
 
                 Rectangle {
                     anchors.fill: parent
@@ -166,9 +213,10 @@ Item {
                     Behavior on color { ColorAnimation { duration: Theme.fast } }
                 }
 
+                // Centered on the narrow strip once folded.
                 Item {
                     id: thumb
-                    x: 8
+                    x: 8 + ((parent.width - width) / 2 - 8) * root.fold
                     anchors.verticalCenter: parent.verticalCenter
                     width: 48; height: 48
 
@@ -193,7 +241,8 @@ Item {
                     PlayButton {
                         id: entryPlay
                         anchors.fill: parent
-                        shown: entry.hovered
+                        // Folded, a click on the cover opens it.
+                        shown: entry.hovered && root.fold < 0.01
                         kind: entry.modelData.kind
                         itemId: entry.modelData.id
                         radius: entry.artist ? width / 2 : 6
@@ -206,6 +255,8 @@ Item {
                     anchors.right: parent.right
                     anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
+                    opacity: root.textOpacity
+                    visible: opacity > 0
                     spacing: 3
 
                     Text {
@@ -252,13 +303,74 @@ Item {
         }
     }
 
+    // The tooltip sits on the window's content item, above the pages and
+    // bars declared after the sidebar.
+    Rectangle {
+        id: tooltip
+        parent: root.Window.contentItem
+        z: 100
+        property bool open: false
+        x: root.mapToItem(parent, root.width + 10, 0).x
+        width: tipLabel.implicitWidth + 20
+        height: 30
+        radius: 8
+        color: Qt.rgba(0.11, 0.11, 0.13, 0.96)
+        border.width: 1
+        border.color: Qt.rgba(1, 1, 1, 0.08)
+        opacity: open ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+        Behavior on y {
+            enabled: tooltip.open
+            NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic }
+        }
+        Text {
+            id: tipLabel
+            anchors.centerIn: parent
+            text: root.tipText
+            color: Theme.text
+            font.family: Theme.font
+            font.pixelSize: 13
+            font.weight: Font.Medium
+        }
+        // The position is taken when the pointer arrives: a binding to
+        // mapToItem would not follow the list's scrolling anyway.
+        Connections {
+            target: root
+            function onTipItemChanged() { tooltip.place() }
+        }
+        function place() {
+            if (!root.tipItem) {
+                openDelay.stop();
+                closeDelay.restart();
+                return;
+            }
+            y = root.tipItem.mapToItem(parent, 0, root.tipItem.height / 2).y - height / 2;
+            closeDelay.stop();
+            if (!open)
+                openDelay.restart();
+        }
+        Timer { id: openDelay; interval: 400; onTriggered: tooltip.open = true }
+        // Short, so moving from one row to the next keeps it open.
+        Timer { id: closeDelay; interval: 120; onTriggered: tooltip.open = false }
+        Connections {
+            target: list
+            function onContentYChanged() { root.tipItem = null }
+        }
+    }
+
     component NavItem: Item {
         id: navItem
         property string icon
         property string label
         property bool active: false
+        property real iconOpacity: 1
+        // Shows the label in the tooltip while hovered.
+        property bool tipped: false
         signal clicked
         height: 44
+        clip: true
+        onHoveredChanged: root.showTip(navItem, label, hovered && tipped)
 
         readonly property bool hovered: navHover.hovered
         HoverHandler { id: navHover; cursorShape: Qt.PointingHandCursor }
@@ -280,8 +392,9 @@ Item {
         }
         IconButton {
             id: navIcon
-            x: 6
+            x: 6 + ((parent.width - width) / 2 - 6) * root.fold
             anchors.verticalCenter: parent.verticalCenter
+            opacity: navItem.iconOpacity
             icon: navItem.icon
             iconSize: 24
             color: navItem.active ? root.accent : (navItem.hovered ? Theme.text : Theme.textDim)
@@ -293,6 +406,7 @@ Item {
             anchors.leftMargin: 10
             anchors.verticalCenter: parent.verticalCenter
             text: navItem.label
+            opacity: root.textOpacity
             color: navItem.active || navItem.hovered ? Theme.text : Theme.textDim
             font.family: Theme.font
             font.pixelSize: 16

@@ -242,6 +242,7 @@ Item {
                     ["Alt+Shift+L", qsTr("Lyrics")],
                     ["Esc", qsTr("Close now playing")],
                     ["Ctrl+L", qsTr("Search")],
+                    ["Alt+Shift+S", qsTr("Collapse or expand the sidebar")],
                     ["Alt+←  /  Alt+→", qsTr("Back, forward")],
                     ["Ctrl+,", qsTr("Settings")],
                 ]
