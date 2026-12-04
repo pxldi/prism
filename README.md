@@ -19,7 +19,8 @@ server. It is developed against [Aurral](https://github.com/lklynet/aurral).
 
 Home, albums, playlists, Liked Songs (sorted by the date you liked them),
 artists and search. The sidebar lists your playlists, liked albums and liked
-artists, newest first, with a filter for each kind. Back and forward work
+artists, newest first, with a filter for each kind. It collapses to a strip
+of icons and covers (Alt+Shift+S) and stays that way. Back and forward work
 through the header arrows, the mouse side buttons and Alt+Left/Right.
 Changes made in other clients show up when you come back to the window.
 

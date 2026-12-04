@@ -56,7 +56,12 @@ Window {
     // Playlists, liked albums and liked artists, newest first.
     readonly property var library: JSON.parse(Backend.libraryJson)
     readonly property var album: JSON.parse(Backend.albumJson)
-    readonly property int sidebarWidth: Math.max(280, Math.min(340, width * 0.23))
+    // Alt+Shift+S folds the sidebar to a strip of icons and covers. The page
+    // and everything placed by it follow the width as it animates.
+    property real sidebarFold: Backend.sidebarCollapsed ? 1 : 0
+    Behavior on sidebarFold { NumberAnimation { duration: 340; easing.type: Easing.InOutCubic } }
+    readonly property real sidebarWidth: Math.max(280, Math.min(340, width * 0.23)) * (1 - sidebarFold)
+                                         + 80 * sidebarFold
     // Ctrl+Shift+L switches the layout: "classic" (bars to the edges) or
     // "floating" (islands with margins, capsule player).
     property string look: Backend.look
@@ -427,6 +432,8 @@ Window {
             x: window.margin
             y: window.margin
             width: window.sidebarWidth
+            fold: window.sidebarFold
+            onToggleFold: Backend.collapseSidebar(!Backend.sidebarCollapsed)
             // Floating: the sidebar runs the full height, the player floats
             // over the page only.
             height: window.floating ? window.height - window.margin * 2
@@ -1026,6 +1033,11 @@ Window {
     Shortcut {
         sequence: "Ctrl+L"
         onActivated: window.openSearch()
+    }
+
+    Shortcut {
+        sequence: "Alt+Shift+S"
+        onActivated: Backend.collapseSidebar(!Backend.sidebarCollapsed)
     }
 
     Shortcut {

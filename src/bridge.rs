@@ -101,6 +101,8 @@ pub mod qobject {
         #[qproperty(f64, crossfade)]
         /// Short fades on pause, play and skip.
         #[qproperty(bool, fades)]
+        /// The sidebar shows only icons and covers.
+        #[qproperty(bool, sidebar_collapsed)]
         /// The now-playing visualizer: "galaxy", "trapnation", "ncs" or "off".
         #[qproperty(QString, visualizer)]
         /// The visualizer's newest frame: six bands, onset, brightness,
@@ -208,6 +210,9 @@ pub mod qobject {
 
         #[qinvokable]
         fn set_autoplay_enabled(self: Pin<&mut Backend>, enabled: bool);
+
+        #[qinvokable]
+        fn collapse_sidebar(self: Pin<&mut Backend>, collapsed: bool);
 
         #[qinvokable]
         fn set_crossfade_seconds(self: Pin<&mut Backend>, seconds: f64);
@@ -426,6 +431,7 @@ pub struct BackendRust {
     autoplay: bool,
     crossfade: f64,
     fades: bool,
+    sidebar_collapsed: bool,
     visualizer: QString,
     viz_frame: QString,
     viz_trace: bool,
@@ -571,6 +577,11 @@ impl Default for BackendRust {
             autoplay: saved.autoplay,
             crossfade: saved.crossfade,
             fades: saved.fades,
+            // PRISM_SIDEBAR=collapsed lets tools/shot show the narrow sidebar.
+            sidebar_collapsed: match std::env::var("PRISM_SIDEBAR") {
+                Ok(v) => v == "collapsed",
+                Err(_) => saved.sidebar_collapsed,
+            },
             visualizer: QString::from(&saved.visualizer),
             viz_frame: QString::default(),
             viz_trace: std::env::var_os("PRISM_VIZ_TRACE").is_some(),
@@ -1015,6 +1026,10 @@ impl qobject::Backend {
             autoplay: self.autoplay,
             crossfade: self.crossfade,
             fades: self.fades,
+            sidebar_collapsed: match std::env::var_os("PRISM_SIDEBAR") {
+                Some(_) => state::load().sidebar_collapsed,
+                None => self.sidebar_collapsed,
+            },
             // A screenshot's style (PRISM_VIZ) is not the owner's choice.
             visualizer: match std::env::var_os("PRISM_VIZ") {
                 Some(_) => state::load().visualizer,
@@ -1840,6 +1855,11 @@ impl qobject::Backend {
             return;
         };
         player.set_blend_next(!follows_on(current, next));
+    }
+
+    fn collapse_sidebar(mut self: Pin<&mut Self>, collapsed: bool) {
+        self.as_mut().set_sidebar_collapsed(collapsed);
+        self.save_state();
     }
 
     fn set_autoplay_enabled(mut self: Pin<&mut Self>, enabled: bool) {

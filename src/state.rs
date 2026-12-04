@@ -32,6 +32,8 @@ pub struct State {
     pub crossfade: f64,
     /// Short fades on pause, play and skip.
     pub fades: bool,
+    /// The sidebar shows only icons and covers.
+    pub sidebar_collapsed: bool,
 }
 
 impl Default for State {
@@ -49,6 +51,7 @@ impl Default for State {
             visualizer: "galaxy".into(),
             crossfade: 0.0,
             fades: true,
+            sidebar_collapsed: false,
         }
     }
 }
