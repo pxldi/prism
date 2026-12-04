@@ -1563,7 +1563,12 @@ impl qobject::Backend {
     fn play_item(self: Pin<&mut Self>, kind: &QString, id: &QString) {
         let (kind, id) = (kind.to_string(), id.to_string());
         self.with_entries(kind.clone(), id.clone(), move |this, entries| {
-            let source = if kind == "liked" { LIKED.to_string() } else { id };
+            let source = match kind.as_str() {
+                "liked" => LIKED.to_string(),
+                // A hand-picked set is no page's queue.
+                "songs" => String::new(),
+                _ => id,
+            };
             this.play_entries(entries, 0, source, None);
         });
     }
@@ -1589,8 +1594,12 @@ impl qobject::Backend {
         let dry = std::env::var_os("PRISM_DRY_REPORTS").is_some();
         let qt = self.qt_thread();
         std::thread::spawn(move || {
-            let result = fetch_entries(&client, &kind, &id).and_then(|entries| {
-                let ids: Vec<String> = entries.iter().map(|e| e.song.id.clone()).collect();
+            let ids = if kind == "songs" {
+                Ok(song_ids(&id))
+            } else {
+                fetch_entries(&client, &kind, &id).map(|e| e.iter().map(|e| e.song.id.clone()).collect())
+            };
+            let result = ids.and_then(|ids: Vec<String>| {
                 if dry {
                     eprintln!(
                         "prism: report AddToPlaylist {{ playlist: {playlist_id:?}, songs: {} }}",
@@ -2268,6 +2277,13 @@ impl qobject::Backend {
         then: impl FnOnce(Pin<&mut Self>, Vec<QueueEntry>) + Send + 'static,
     ) {
         let Some(client) = self.client.clone() else { return };
+        // Songs picked on the page on screen are already loaded.
+        if kind == "songs"
+            && let Some(entries) = self.shown.as_ref().and_then(|s| pick_entries(&s.entries, &id))
+        {
+            then(self, entries);
+            return;
+        }
         let qt = self.qt_thread();
         std::thread::spawn(move || {
             let result = fetch_entries(&client, &kind, &id);
@@ -2507,6 +2523,20 @@ impl qobject::Backend {
 /// blocks the UI and saves never overtake each other.
 /// `next` is the track after `current` on the same album, on the same disc
 /// or the first of the next one.
+/// The ids in a "songs" item: a JSON array, as the page's selection sends.
+fn song_ids(json: &str) -> Vec<String> {
+    serde_json::from_str(json).unwrap_or_default()
+}
+
+/// The page's entries for the picked songs, in the order picked; None when
+/// one of them is not on the page.
+fn pick_entries(entries: &[QueueEntry], json: &str) -> Option<Vec<QueueEntry>> {
+    song_ids(json)
+        .iter()
+        .map(|id| entries.iter().find(|e| &e.song.id == id).cloned())
+        .collect()
+}
+
 /// Ten gains in dB between -12 and 12, whatever the saved list held.
 fn eq_gains(saved: &[f64]) -> Vec<f64> {
     (0..10)
@@ -2809,6 +2839,10 @@ fn entry_for(song: Song) -> QueueEntry {
 fn fetch_entries(client: &Client, kind: &str, id: &str) -> Result<Vec<QueueEntry>, String> {
     let songs = match kind {
         "song" => vec![client.song(id)?],
+        "songs" => song_ids(id)
+            .iter()
+            .map(|id| client.song(id))
+            .collect::<Result<_, _>>()?,
         "album" => client.album(id)?.song,
         "playlist" => client.playlist(id)?.entry,
         "artist" => client.top_songs(&client.artist(id)?.name, 10)?,

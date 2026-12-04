@@ -55,6 +55,8 @@ Item {
         const entry = (label, icon, run, more) => Object.assign({ label: label, icon: icon, run: run }, more ?? {});
         if (k === "sleep")
             return sleepEntries(entry);
+        if (k === "songs")
+            return songsEntries(entry);
         const play = [];
         if (k !== "song")
             play.push(entry(qsTr("Play"), Icons.play, () => Backend.playItem(k, it.id)));
@@ -103,6 +105,22 @@ Item {
             out.push(...group);
         }
         return out;
+    }
+
+    // Several songs picked on a page; `item.id` holds their ids as JSON.
+    function songsEntries(entry) {
+        const it = item;
+        const liked = !!it.liked;
+        return [
+            entry(qsTr("Play %1 songs").arg(it.count), Icons.play, () => Backend.playItem("songs", it.id)),
+            entry(qsTr("Play next"), Icons.playNext, () => Backend.queueItem("songs", it.id, true)),
+            entry(qsTr("Add to queue"), Icons.queue, () => Backend.queueItem("songs", it.id, false)),
+            { separator: true },
+            entry(qsTr("Add to playlist"), Icons.plus, null, { sub: true }),
+            entry(liked ? qsTr("Remove from Liked Songs") : qsTr("Save to Liked Songs"),
+                  liked ? Icons.heart : Icons.heartOutline,
+                  () => JSON.parse(it.id).forEach(id => Backend.setStar("song", id, !liked)), { active: liked }),
+        ];
     }
 
     // The sleep timer's choices, from the moon button in the player.
@@ -173,7 +191,7 @@ Item {
         fill: root.fill
         radius: 14
         blocking: true
-        width: 252
+        width: 268
         height: column.implicitHeight + 12
         opacity: root.opened ? 1 : 0
         scale: root.opened ? 1 : 0.97
@@ -331,7 +349,7 @@ Item {
                         const k = root.kind, it = root.item;
                         root.close();
                         if (pl.modelData.create)
-                            Backend.createPlaylist(it.name ?? "", k, it.id);
+                            Backend.createPlaylist(k === "songs" ? "" : (it.name ?? ""), k, it.id);
                         else
                             Backend.addToPlaylist(pl.modelData.id, k, it.id);
                     }

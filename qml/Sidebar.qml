@@ -227,7 +227,9 @@ Item {
                     anchors.fill: parent
                     enabled: entry.takesSongs
                     keys: ["prism/song"]
-                    onDropped: Backend.addToPlaylist(entry.modelData.id, "song", SongDrag.song.id)
+                    onDropped: SongDrag.song.ids
+                               ? Backend.addToPlaylist(entry.modelData.id, "songs", JSON.stringify(SongDrag.song.ids))
+                               : Backend.addToPlaylist(entry.modelData.id, "song", SongDrag.song.id)
                 }
 
                 Rectangle {
