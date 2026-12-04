@@ -24,6 +24,9 @@
 #                    settings)
 #   FROM=<px>        scroll here first, settle, then jump to SCROLL
 #   SETTLE=400       ms between scrolling and the shot (catch an animation midway)
+#   VIZ=ncs          visualizer style (galaxy, trapnation, ncs, off), fed a
+#                    made-up song so it moves without sound
+#   VIZ_AUDIO=f.f32  feed it this raw mono f32 48 kHz file instead
 #   DELAY=1500       ms to wait after loading finished (lets animations settle)
 #   BACKDROP=#1a1b22 color under the transparent window parts; "none" keeps alpha
 #   NOBUILD=1        skip cargo build
@@ -74,6 +77,11 @@ opaque=1
 # PLAY plays without sound and without telling the server.
 quiet=(env)
 [[ -n "${PLAY:-}" ]] && quiet=(env PRISM_AO=null PRISM_DRY_REPORTS=1)
+# AUDIO=<pipewire device> plays for real to that device (a null sink), so
+# the visualizer captures real playback.
+[[ -n "${AUDIO:-}" ]] && quiet=(env PRISM_AO=pipewire PRISM_AUDIO_DEVICE="$AUDIO" PRISM_DRY_REPORTS=1)
+[[ -n "${VIZ:-}" && -z "${AUDIO:-}" ]] && quiet+=(PRISM_VIZ="$VIZ" PRISM_FAKE_VIZ="${VIZ_AUDIO:-1}")
+[[ -n "${VIZ:-}" && -n "${AUDIO:-}" ]] && quiet+=(PRISM_VIZ="$VIZ")
 
 for _ in $(seq 1 100); do
     [[ -S "$XDG_RUNTIME_DIR/$socket" ]] && break

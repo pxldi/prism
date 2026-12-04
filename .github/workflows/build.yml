@@ -38,7 +38,7 @@ jobs:
           pacman -Syu --noconfirm --needed
           git rust clang cmake ninja pkgconf
           qt6-base qt6-declarative qt6-shadertools qt6-svg qt6-tools
-          kwindowsystem mpv
+          kwindowsystem mpv libpipewire
 
       - uses: actions/checkout@v4
 

@@ -26,6 +26,9 @@ fn main() {
         "qml/NavArrows.qml",
         "qml/PlayButton.qml",
         "qml/PlayingBars.qml",
+        "qml/Visualizer.qml",
+        "qml/Galaxy.qml",
+        "qml/Blur.qml",
         "qml/ContextMenu.qml",
         "qml/ConfirmDialog.qml",
         "qml/LyricsView.qml",
@@ -49,6 +52,15 @@ fn main() {
         "glass.frag",
         "round.frag",
         "liquid.frag",
+        "galaxy.vert",
+        "galaxy.frag",
+        "core.frag",
+        "trapnation.frag",
+        "ncs.vert",
+        "ncs.frag",
+        "ncsglow.frag",
+        "blur.frag",
+        "bloom.frag",
     ]);
 
     // KWindowSystem ships no pkg-config file, only CMake config, so its

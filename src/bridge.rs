@@ -97,6 +97,13 @@ pub mod qobject {
         #[qproperty(bool, translucent_window)]
         /// Similar songs follow when the queue runs out.
         #[qproperty(bool, autoplay)]
+        /// The now-playing visualizer: "galaxy", "trapnation", "ncs" or "off".
+        #[qproperty(QString, visualizer)]
+        /// The visualizer's newest frame: six bands, onset, brightness,
+        /// level and 32 fine bands, comma-separated (spectrum::Frame::encode).
+        #[qproperty(QString, viz_frame)]
+        /// PRISM_VIZ_TRACE: the visualizer logs how old its frames are.
+        #[qproperty(bool, viz_trace)]
         /// The player's glass: "liquid" (default) or "classic" (PRISM_PILL),
         /// for comparing the two.
         #[qproperty(QString, pill_glass)]
@@ -197,6 +204,13 @@ pub mod qobject {
 
         #[qinvokable]
         fn set_autoplay_enabled(self: Pin<&mut Backend>, enabled: bool);
+
+        #[qinvokable]
+        fn set_visualizer_style(self: Pin<&mut Backend>, style: &QString);
+
+        /// Taps the playback for the visualizer while it is on screen.
+        #[qinvokable]
+        fn set_visualizer_active(self: Pin<&mut Backend>, active: bool);
 
         /// Plays a song or an artist's song followed by similar songs.
         #[qinvokable]
@@ -400,6 +414,11 @@ pub struct BackendRust {
     lrclib: bool,
     translucent_window: bool,
     autoplay: bool,
+    visualizer: QString,
+    viz_frame: QString,
+    viz_trace: bool,
+    /// Started the first time the visualizer shows.
+    capture: Option<crate::capture::Capture>,
     /// Autoplay is fetching songs; it asks once at a time.
     autoplay_pending: bool,
     /// Songs played lately, newest last, so Autoplay does not repeat them.
@@ -538,6 +557,10 @@ impl Default for BackendRust {
             lrclib: saved.lrclib,
             translucent_window: saved.translucent,
             autoplay: saved.autoplay,
+            visualizer: QString::from(&saved.visualizer),
+            viz_frame: QString::default(),
+            viz_trace: std::env::var_os("PRISM_VIZ_TRACE").is_some(),
+            capture: None,
             autoplay_pending: false,
             played: std::collections::VecDeque::new(),
             pill_glass: QString::from(&std::env::var("PRISM_PILL").unwrap_or_else(|_| "liquid".into())),
@@ -616,6 +639,9 @@ impl cxx_qt::Initialize for qobject::Backend {
         // tools/shot drives these, so screenshots come out at a fixed size.
         if let Ok(path) = std::env::var("PRISM_SHOT") {
             self.as_mut().set_shot_path(QString::from(&path));
+            if let Ok(style) = std::env::var("PRISM_VIZ") {
+                self.as_mut().set_visualizer(QString::from(&style));
+            }
             let delay = std::env::var("PRISM_SHOT_DELAY").ok().and_then(|d| d.parse().ok());
             self.as_mut().set_shot_delay(delay.unwrap_or(4000));
             let scroll = std::env::var("PRISM_SHOT_SCROLL").ok().and_then(|d| d.parse().ok());
@@ -904,11 +930,8 @@ impl qobject::Backend {
         let queue: Vec<QueueEntry> = order.iter().map(|&i| natural[i].clone()).collect();
         let urls: Vec<String> = queue.iter().map(|e| client.stream_url(&e.song.id)).collect();
         if self.player.is_none() {
-            match Player::new(
-                resume.is_some(),
-                &self.replaygain.to_string(),
-                &self.audio_device.to_string(),
-            ) {
+            let device = self.as_mut().mpv_device();
+            match Player::new(resume.is_some(), &self.replaygain.to_string(), &device) {
                 Ok(player) => {
                     let qt = self.qt_thread();
                     player.spawn_events(move |event| {
@@ -974,6 +997,11 @@ impl qobject::Backend {
             audio_device: self.audio_device.to_string(),
             lrclib: self.lrclib,
             autoplay: self.autoplay,
+            // A screenshot's style (PRISM_VIZ) is not the owner's choice.
+            visualizer: match std::env::var_os("PRISM_VIZ") {
+                Some(_) => state::load().visualizer,
+                None => self.visualizer.to_string(),
+            },
             translucent: self.translucent_window,
         }
         .save();
@@ -1646,12 +1674,50 @@ impl qobject::Backend {
     }
 
     fn set_output_device(mut self: Pin<&mut Self>, name: &QString) {
-        let name = name.to_string();
-        if let Some(player) = self.player.as_ref() {
-            player.set_audio_device(&name);
-        }
-        self.as_mut().set_audio_device(QString::from(&name));
+        self.as_mut().set_audio_device(name.clone());
         self.save_state();
+        self.as_mut().reroute();
+    }
+
+    /// The device mpv plays to: the visualizer's delay loopback in front
+    /// of the chosen output while a style is on, else the output itself.
+    fn mpv_device(mut self: Pin<&mut Self>) -> String {
+        // PRISM_AUDIO_DEVICE stands in for the chosen output, so tests can
+        // play to a silent sink through the same routing.
+        let device = std::env::var("PRISM_AUDIO_DEVICE").unwrap_or_else(|_| self.audio_device.to_string());
+        // The loopback can only stand in front of a PipeWire output.
+        let target = match device.as_str() {
+            "auto" => Some(String::new()),
+            d => d.strip_prefix("pipewire/").map(str::to_string),
+        };
+        let routed = match target {
+            Some(target) if self.visualizer.to_string() != "off" => {
+                self.as_mut().ensure_capture();
+                self.capture.as_ref().is_some_and(|c| c.route(Some(target)))
+            }
+            _ => {
+                if let Some(capture) = &self.capture {
+                    capture.route(None);
+                }
+                false
+            }
+        };
+        if routed {
+            crate::capture::SYNC_DEVICE.to_string()
+        } else {
+            device
+        }
+    }
+
+    /// Points a running mpv at mpv_device after a change of output or style.
+    fn reroute(mut self: Pin<&mut Self>) {
+        if self.player.is_none() {
+            return;
+        }
+        let device = self.as_mut().mpv_device();
+        if let Some(player) = self.player.as_ref() {
+            player.set_audio_device(&device);
+        }
     }
 
     fn list_audio_devices(mut self: Pin<&mut Self>) {
@@ -1662,6 +1728,11 @@ impl qobject::Backend {
                 .map(|p| p.audio_devices())
                 .unwrap_or_default(),
         };
+        // The visualizer's own loopback is no place to choose.
+        let devices: Vec<_> = devices
+            .into_iter()
+            .filter(|(name, _)| name != crate::capture::SYNC_DEVICE)
+            .collect();
         let list: Vec<_> = devices
             .into_iter()
             .map(|(name, description)| json!({ "name": name, "description": description }))
@@ -1678,6 +1749,41 @@ impl qobject::Backend {
     fn set_translucent(mut self: Pin<&mut Self>, enabled: bool) {
         self.as_mut().set_translucent_window(enabled);
         self.save_state();
+    }
+
+    fn set_visualizer_style(mut self: Pin<&mut Self>, style: &QString) {
+        let was_off = self.visualizer.to_string() == "off";
+        self.as_mut().set_visualizer(style.clone());
+        self.save_state();
+        if was_off != (style.to_string() == "off") {
+            self.as_mut().reroute();
+        }
+    }
+
+    fn set_visualizer_active(mut self: Pin<&mut Self>, active: bool) {
+        if self.capture.is_none() && !active {
+            return;
+        }
+        self.as_mut().ensure_capture();
+        if let Some(capture) = &self.capture {
+            capture.set_active(active);
+        }
+    }
+
+    fn ensure_capture(mut self: Pin<&mut Self>) {
+        if self.capture.is_none() {
+            let qt = self.qt_thread();
+            let capture = crate::capture::Capture::spawn(move |frame| {
+                // When the samples arrived, in ms since 1970 as Date.now()
+                // counts, so the UI can tell how late it shows them.
+                let ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0.0, |d| d.as_secs_f64() * 1000.0);
+                let text = format!("{},{ms:.1}", frame.encode());
+                let _ = qt.queue(move |this| this.set_viz_frame(QString::from(&text)));
+            });
+            self.as_mut().rust_mut().capture = Some(capture);
+        }
     }
 
     fn set_autoplay_enabled(mut self: Pin<&mut Self>, enabled: bool) {
