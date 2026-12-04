@@ -236,6 +236,16 @@ GlassPanel {
                 iconSize: 19
             }
             IconButton {
+                id: sleepButton
+                anchors.verticalCenter: parent.verticalCenter
+                icon: Icons.moon
+                active: SleepTimer.running
+                activeColor: root.accent
+                showDot: true
+                onClicked: Menus.open("sleep", {}, sleepButton, 0, 0)
+                iconSize: 18
+            }
+            IconButton {
                 anchors.verticalCenter: parent.verticalCenter
                 icon: Icons.volume
                 iconSize: 19
@@ -420,6 +430,18 @@ GlassPanel {
                 showDot: true
                 onClicked: root.toggleQueue()
                 iconSize: 18
+            }
+            // The sleep timer; a narrow pill has no room for it.
+            IconButton {
+                id: pillSleepButton
+                anchors.verticalCenter: parent.verticalCenter
+                visible: !root.narrow || SleepTimer.running
+                icon: Icons.moon
+                active: SleepTimer.running
+                activeColor: root.accent
+                showDot: true
+                onClicked: Menus.open("sleep", {}, pillSleepButton, 0, 0)
+                iconSize: 17
             }
             IconButton {
                 anchors.verticalCenter: parent.verticalCenter
