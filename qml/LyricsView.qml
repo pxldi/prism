@@ -3,19 +3,14 @@ import dev.pxldi.prism
 
 // The playing song's lyrics. Synced lyrics light up line by line and the
 // view follows them; a click on a line jumps there. Lyrics are looked up
-// only while this page is open.
+// only while this view is visible.
 Item {
     id: root
 
-    property int topInset: 0
-    property int bottomInset: 0
-    property color accent
-    readonly property alias flickable: list
-    // The back and forward arrows; Main keeps the history.
-    property bool canGoBack: false
-    property bool canGoForward: false
-    signal goBack
-    signal goForward
+    property real margin: 32
+    property real topPadding: 24
+    property real bottomPadding: 48
+    property real fontSize: 26
 
     readonly property var now: JSON.parse(Backend.nowJson)
     readonly property var lyrics: JSON.parse(Backend.lyricsJson)
@@ -40,7 +35,7 @@ Item {
     onVisibleChanged: fetch()
     onNowChanged: fetch()
 
-    // Following the song: the current line sits a third down the page.
+    // Following the song: the current line sits a third down the view.
     // Scrolling by hand pauses that for a few seconds.
     property real handScrolled: 0
     property bool steering: false
@@ -82,48 +77,21 @@ Item {
         onContentYChanged: if (!root.steering && (scroller.tracking || scroller.spring || scroller.gliding))
                                root.handScrolled = Date.now()
 
-        header: Column {
+        header: Item {
             width: list.width
-            topPadding: root.topInset
-            bottomPadding: 28
-            NavArrows {
-                x: 24
-                bottomPadding: 28
-                canGoBack: root.canGoBack
-                canGoForward: root.canGoForward
-                onGoBack: root.goBack()
-                onGoForward: root.goForward()
-            }
+            height: root.lines.length === 0 ? empty.height + root.topPadding : root.topPadding
             Text {
-                x: 48
-                width: parent.width - 96
-                text: root.now?.title ?? ""
-                color: Theme.text
-                font.family: Theme.font
-                font.pixelSize: 15
-                font.weight: Font.Bold
-                elide: Text.ElideRight
-            }
-            Text {
-                x: 48
-                width: parent.width - 96
-                text: root.now?.artist ?? ""
-                color: Theme.textDim
-                font.family: Theme.font
-                font.pixelSize: 14
-                elide: Text.ElideRight
-            }
-            Text {
-                x: 48
-                topPadding: 40
-                width: parent.width - 96
+                id: empty
+                x: root.margin
+                y: root.topPadding
+                width: parent.width - root.margin * 2
                 visible: root.lines.length === 0
                 text: !root.now ? qsTr("Play something to see its lyrics.")
                     : !root.ready ? qsTr("Looking for lyrics…")
                     : qsTr("No lyrics for this song.")
                 color: Theme.textDim
                 font.family: Theme.font
-                font.pixelSize: 26
+                font.pixelSize: 22
                 font.weight: Font.Bold
                 wrapMode: Text.WordWrap
             }
@@ -140,16 +108,16 @@ Item {
             height: lineText.height
             Text {
                 id: lineText
-                x: 48
-                width: parent.width - 96
-                topPadding: 7
-                bottomPadding: 7
+                x: root.margin
+                width: parent.width - root.margin * 2
+                topPadding: root.fontSize * 0.22
+                bottomPadding: root.fontSize * 0.22
                 text: line.modelData.text === "" ? "♪" : line.modelData.text
                 color: !root.synced || line.active ? Theme.text
                      : line.sung ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(1, 1, 1, 0.3)
                 Behavior on color { ColorAnimation { duration: 220 } }
                 font.family: Theme.font
-                font.pixelSize: root.synced ? 30 : 24
+                font.pixelSize: root.synced ? root.fontSize : root.fontSize * 0.8
                 font.weight: Font.Black
                 font.letterSpacing: -0.4
                 wrapMode: Text.WordWrap
@@ -173,10 +141,10 @@ Item {
             height: credit.height
             Text {
                 id: credit
-                x: 48
-                width: parent.width - 96
-                topPadding: 32
-                bottomPadding: root.bottomInset + 48
+                x: root.margin
+                width: parent.width - root.margin * 2
+                topPadding: 28
+                bottomPadding: root.bottomPadding
                 visible: root.lines.length > 0
                 text: root.lyrics?.source === "lrclib" ? qsTr("Lyrics from LRCLIB") : qsTr("Lyrics from your server")
                 color: Theme.textFaint

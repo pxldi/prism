@@ -3,8 +3,7 @@ import dev.pxldi.prism
 import QtQuick.Effects
 import QtQuick.Layouts
 
-// Now playing, transport controls and volume. No playback yet: the bar shows
-// the first track of the open album so the layout can be judged.
+// The playing song, transport controls and volume.
 GlassPanel {
     id: root
 
@@ -13,7 +12,8 @@ GlassPanel {
     property bool queueOpen: false
     property bool lyricsOpen: false
     signal toggleLyrics
-    // A click on the cover opens the now-playing view.
+    // A click on the bar, away from its controls, opens the now-playing
+    // view.
     signal toggleNowPlaying
     // A narrow pill (queue panel open, small window) drops the volume
     // slider first, then the times, so nothing spills out of the capsule.
@@ -23,19 +23,26 @@ GlassPanel {
     // The playing track, or null before anything was played.
     readonly property var track: JSON.parse(Backend.nowJson)
     // The bar floats over the page: clicks and hover on it must not reach
-    // the rows below. Its controls sit above this. A right-click anywhere
-    // on the bar opens the playing song's menu.
-    HoverHandler { blocking: true }
+    // the rows below. Its controls sit above this and take their own
+    // clicks; a click anywhere else opens the now-playing view, a
+    // right-click the playing song's menu.
+    HoverHandler { blocking: true; cursorShape: root.track ? Qt.PointingHandCursor : Qt.ArrowCursor }
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.AllButtons
         onClicked: mouse => {
-            if (mouse.button === Qt.RightButton && root.track)
+            if (!root.track)
+                return;
+            if (mouse.button === Qt.RightButton)
                 Menus.open("song", { id: root.track.id, name: root.track.title, artistId: root.track.artistId,
                                      albumId: root.track.albumId, starred: root.track.starred },
                            this, mouse.x, mouse.y);
+            else if (mouse.button === Qt.LeftButton)
+                root.toggleNowPlaying();
         }
     }
+    // Where the cover sits, for the now-playing view that grows out of it.
+    readonly property real thumbRadius: compact ? thumbSize / 2 : Math.max(6, radius - inset)
     readonly property bool playing: Backend.playing
     readonly property real length: Backend.duration > 0 ? Backend.duration : (track?.duration ?? 0)
     // While the progress bar is dragged it shows the drag, and the seek
@@ -72,8 +79,6 @@ GlassPanel {
                 height: root.thumbSize
                 radius: Math.max(6, root.radius - root.inset)
                 source: root.track?.cover ?? ""
-                HoverHandler { enabled: !!root.track; cursorShape: Qt.PointingHandCursor }
-                TapHandler { enabled: !!root.track; onTapped: root.toggleNowPlaying() }
             }
 
             Column {
@@ -83,21 +88,18 @@ GlassPanel {
                 anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 3
-                LinkText {
+                Text {
                     width: Math.min(parent.width, implicitWidth)
                     text: root.track?.title ?? qsTr("Nothing playing")
-                    enabled: !!root.track?.albumId
-                    onActivated: Backend.openAlbum(root.track.albumId)
                     color: Theme.text
                     font.family: Theme.font
                     font.pixelSize: 15
                     font.weight: Font.Medium
                     elide: Text.ElideRight
                 }
-                ArtistLinks {
+                Text {
                     width: Math.min(parent.width, implicitWidth)
-                    credit: root.track?.artist ?? ""
-                    artistId: root.track?.artistId ?? ""
+                    text: root.track?.artist ?? ""
                     color: Theme.textDim
                     font.family: Theme.font
                     font.pixelSize: 13
@@ -106,6 +108,8 @@ GlassPanel {
             }
             LikeButton {
                 id: heart
+                track: root.track
+                accent: root.accent
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
             }
@@ -179,7 +183,7 @@ GlassPanel {
                         "tnum": 1
                     }
                 }
-                Slider {
+                LineSlider {
                     width: parent.width - 100
                     anchors.verticalCenter: parent.verticalCenter
                     value: root.progress
@@ -236,7 +240,7 @@ GlassPanel {
                 icon: Icons.volume
                 iconSize: 19
             }
-            Slider {
+            LineSlider {
                 anchors.verticalCenter: parent.verticalCenter
                 width: 110
                 value: root.volume
@@ -261,8 +265,6 @@ GlassPanel {
             Layout.preferredHeight: root.thumbSize
             radius: root.thumbSize / 2
             source: root.track?.cover ?? ""
-            HoverHandler { enabled: !!root.track; cursorShape: Qt.PointingHandCursor }
-            TapHandler { enabled: !!root.track; onTapped: root.toggleNowPlaying() }
         }
 
         // Title and artist in a block of fixed width, so the heart keeps
@@ -279,21 +281,18 @@ GlassPanel {
                 anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 2
-                LinkText {
+                Text {
                     width: Math.min(parent.width, implicitWidth)
                     text: root.track?.title ?? qsTr("Nothing playing")
-                    enabled: !!root.track?.albumId
-                    onActivated: Backend.openAlbum(root.track.albumId)
                     color: Theme.text
                     font.family: Theme.font
                     font.pixelSize: 15
                     font.weight: Font.Medium
                     elide: Text.ElideRight
                 }
-                ArtistLinks {
+                Text {
                     width: Math.min(parent.width, implicitWidth)
-                    credit: root.track?.artist ?? ""
-                    artistId: root.track?.artistId ?? ""
+                    text: root.track?.artist ?? ""
                     color: Theme.textDim
                     font.family: Theme.font
                     font.pixelSize: 13
@@ -302,6 +301,8 @@ GlassPanel {
             }
             LikeButton {
                 id: pillHeart
+                track: root.track
+                accent: root.accent
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
             }
@@ -356,7 +357,7 @@ GlassPanel {
                     "tnum": 1
                 }
             }
-            Slider {
+            LineSlider {
                 Layout.fillWidth: true
                 value: root.progress
                 accent: root.accent
@@ -425,98 +426,13 @@ GlassPanel {
                 icon: Icons.volume
                 iconSize: 18
             }
-            Slider {
+            LineSlider {
                 anchors.verticalCenter: parent.verticalCenter
                 width: 72
                 visible: !root.compact || !root.narrow
                 value: root.volume
                 accent: root.accent
                 onMoved: v => Backend.setOutputVolume(v)
-            }
-        }
-    }
-
-    // Heart for the playing track: filled in the accent color when liked.
-    component LikeButton: IconButton {
-        readonly property bool liked: {
-            const id = root.track?.id;
-            if (!id)
-                return false;
-            const changes = JSON.parse(Backend.starChanges);
-            return id in changes ? changes[id] : !!root.track.starred;
-        }
-        width: 32
-        height: 32
-        visible: root.track !== null
-        icon: liked ? Icons.heart : Icons.heartOutline
-        iconSize: 18
-        color: liked ? root.accent : Theme.textDim
-        hoverColor: liked ? Qt.lighter(root.accent, 1.15) : Theme.text
-        onClicked: Backend.toggleStar(root.track.id)
-    }
-
-    // A thin track that grows on hover; the filled part takes the cover's accent.
-    component Slider: Item {
-        id: slider
-        property real value
-        property color accent
-        signal moved(real value)
-        signal released
-        height: 16
-
-        readonly property bool active: sliderMouse.containsMouse || sliderMouse.pressed
-
-        Rectangle {
-            id: groove
-            anchors.verticalCenter: parent.verticalCenter
-            width: parent.width
-            height: slider.active ? 6 : 4
-            radius: height / 2
-            color: Qt.rgba(1, 1, 1, 0.22)
-            Behavior on height {
-                NumberAnimation {
-                    duration: Theme.fast
-                }
-            }
-
-            Rectangle {
-                width: parent.width * slider.value
-                height: parent.height
-                radius: parent.radius
-                color: slider.active ? slider.accent : Theme.text
-                Behavior on color {
-                    ColorAnimation {
-                        duration: Theme.fast
-                    }
-                }
-            }
-        }
-        Rectangle {
-            x: groove.width * slider.value - width / 2
-            anchors.verticalCenter: parent.verticalCenter
-            width: 13
-            height: 13
-            radius: 6.5
-            color: "white"
-            scale: slider.active ? 1 : 0
-            Behavior on scale {
-                NumberAnimation {
-                    duration: Theme.fast
-                    easing.type: Easing.OutBack
-                }
-            }
-        }
-        MouseArea {
-            id: sliderMouse
-            anchors.fill: parent
-            anchors.margins: -4
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onPressed: m => slider.moved(Math.max(0, Math.min(1, m.x / width)))
-            onReleased: slider.released()
-            onPositionChanged: m => {
-                if (pressed)
-                    slider.moved(Math.max(0, Math.min(1, m.x / width)));
             }
         }
     }

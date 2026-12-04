@@ -66,8 +66,7 @@ Window {
     // The now-playing view takes the playing cover's colors, every other
     // view the page's.
     readonly property var nowColors: JSON.parse(Backend.nowColorsJson)
-    readonly property var coverColors: view === "nowplaying" && nowColors.length > 0 ? nowColors
-                                                                                   : JSON.parse(Backend.colorsJson)
+    readonly property var coverColors: JSON.parse(Backend.colorsJson)
     // Ctrl+B cycles through the backdrop styles.
     property string backdropStyle: Backend.backdropStyle
     readonly property Item panelTint: backdropStyle === "panels" ? panelMesh : null
@@ -101,27 +100,33 @@ Window {
         Backend.openHome();
         visit({ view: "home" });
     }
-    function openLyrics() {
-        view = "lyrics";
-        visit({ view: "lyrics" });
+    // The now-playing screen lies over everything and is not a place in
+    // the history: back closes it. `nowShown` runs from 0 (the player bar)
+    // to 1 (the whole window) and drives the morph between them.
+    property bool nowOpen: false
+    property string nowTab: "lyrics"
+    property real nowShown: nowOpen ? 1 : 0
+    Behavior on nowShown { NumberAnimation { duration: 520; easing.type: Easing.OutQuart } }
+    function openNowPlaying(tab) {
+        if (tab)
+            nowTab = tab;
+        if (!Backend.nowJson || Backend.nowJson === "null")
+            return;
+        Backend.fetchNowCover();
+        nowOpen = true;
     }
-    // The player's lyrics button: open them, or go back to where you were.
-    function toggleLyrics() {
-        if (view === "lyrics" && historyIndex > 0)
-            back();
-        else if (view !== "lyrics")
-            openLyrics();
-    }
-    function openNowPlaying() {
-        view = "nowplaying";
-        visit({ view: "nowplaying" });
-    }
-    // The player's cover: open the view, or go back to where you were.
     function toggleNowPlaying() {
-        if (view === "nowplaying" && historyIndex > 0)
-            back();
-        else if (view !== "nowplaying")
+        if (nowOpen)
+            nowOpen = false;
+        else
             openNowPlaying();
+    }
+    // The player's lyrics button: the screen on its lyrics, or closed.
+    function toggleLyrics() {
+        if (nowOpen && nowTab === "lyrics")
+            nowOpen = false;
+        else
+            openNowPlaying("lyrics");
     }
     function openSettings() {
         view = "settings";
@@ -151,9 +156,7 @@ Window {
     function scrollOf(view) {
         return view === "home" ? home.flickable.contentY
              : view === "search" ? search.flickable.contentY
-             : view === "lyrics" ? lyricsPage.flickable.contentY
-             : view === "settings" ? settingsPage.flickable.contentY
-             : view === "nowplaying" ? nowPage.flickable.contentY : page.scrollY;
+             : view === "settings" ? settingsPage.flickable.contentY : page.scrollY;
     }
     function samePlace(a, b) {
         return a && b && a.view === b.view && (a.view !== "page" || (a.kind === b.kind && a.id === b.id));
@@ -182,13 +185,17 @@ Window {
             if (target.view === "home")
                 Backend.openHome();
             const f = target.view === "home" ? home.flickable
-                    : target.view === "lyrics" ? lyricsPage.flickable
-                    : target.view === "settings" ? settingsPage.flickable
-                    : target.view === "nowplaying" ? nowPage.flickable : search.flickable;
+                    : target.view === "settings" ? settingsPage.flickable : search.flickable;
             Qt.callLater(() => f.contentY = Math.min(target.scroll ?? 0, Math.max(0, f.contentHeight - f.height)));
         }
     }
-    function back() { go(-1); }
+    function mix(a, b, t) { return a + (b - a) * t; }
+    function back() {
+        if (nowOpen)
+            nowOpen = false;
+        else
+            go(-1);
+    }
     function forward() { go(1); }
 
     // The queue panel on the right; the page makes room for it.
@@ -295,21 +302,6 @@ Window {
                 onOpen: (kind, id) => window.openPage(kind, id)
             }
 
-            NowPlayingPage {
-                id: nowPage
-                x: page.x
-                width: page.width
-                height: window.height
-                visible: window.view === "nowplaying"
-                topInset: window.margin + 10
-                bottomInset: window.playerHeight + window.playerBottom + (window.floating ? 24 : 0)
-                accent: Backend.accent
-                canGoBack: window.historyIndex > 0
-                canGoForward: window.historyIndex < window.history.length - 1
-                onGoBack: window.back()
-                onGoForward: window.forward()
-            }
-
             SettingsPage {
                 id: settingsPage
                 x: page.x
@@ -327,21 +319,6 @@ Window {
                 onLogout: confirm.ask(qsTr("Log out?"),
                     qsTr("Playback stops and the login is removed from your keyring."), qsTr("Log out"),
                     () => Backend.logout())
-            }
-
-            LyricsPage {
-                id: lyricsPage
-                canGoBack: window.historyIndex > 0
-                canGoForward: window.historyIndex < window.history.length - 1
-                onGoBack: window.back()
-                onGoForward: window.forward()
-                x: page.x
-                width: page.width
-                height: window.height
-                visible: window.view === "lyrics"
-                topInset: window.margin + 10
-                bottomInset: window.playerHeight + window.playerBottom + (window.floating ? 24 : 0)
-                accent: Backend.accent
             }
 
             SearchPage {
@@ -403,6 +380,7 @@ Window {
                     Qt.callLater(() => page.renaming = true);
                 }
                 const leftAt = window.leftAt;
+                window.nowOpen = false;
                 window.view = "page";
                 page.opacity = 0;
                 topBar.resetForNewPage();
@@ -510,6 +488,7 @@ Window {
 
         IconButton {
             id: settingsButton
+            opacity: 1 - window.nowShown
             x: windowButtons.x - width - 8
             y: windowButtons.y + (windowButtons.height - height) / 2
             width: 36; height: 36
@@ -523,6 +502,9 @@ Window {
 
         WindowButtons {
             id: windowButtons
+            // Over the now-playing screen too.
+            z: 2
+            overStage: Math.max(0, (window.nowShown - 0.3) / 0.7)
             backdrop: scene
             blurSource: sharedBlur
             edge: window.edge
@@ -537,6 +519,10 @@ Window {
         }
 
         PlayerBar {
+            id: player
+            // Fades out while the now-playing screen grows out of it.
+            opacity: Math.max(0, 1 - window.nowShown / 0.25)
+            enabled: !window.nowOpen
             backdrop: scene
             blurSource: sharedBlur
             sharpSource: sceneCapture
@@ -555,7 +541,7 @@ Window {
             accent: Backend.accent
             queueOpen: window.queueOpen
             onToggleQueue: window.queueOpen = !window.queueOpen
-            lyricsOpen: window.view === "lyrics"
+            lyricsOpen: window.nowOpen && window.nowTab === "lyrics"
             onToggleLyrics: window.toggleLyrics()
             onToggleNowPlaying: window.toggleNowPlaying()
         }
@@ -579,18 +565,114 @@ Window {
 
         ScrollBar {
             flickable: window.view === "search" ? search.flickable : window.view === "home" ? home.flickable
-                     : window.view === "lyrics" ? lyricsPage.flickable
-                     : window.view === "settings" ? settingsPage.flickable
-                     : window.view === "nowplaying" ? nowPage.flickable : page
+                     : window.view === "settings" ? settingsPage.flickable : page
             x: page.x + page.width - width - (window.floating ? window.margin + 4 : 6)
             y: window.margin + topBar.barHeight + 8
             height: window.height - y - window.playerHeight - window.playerBottom - 16
             accent: Backend.accent
         }
 
+        // The now-playing screen. A glass sheet grows from the player bar
+        // to the whole window, tinted with the playing cover's colors; the
+        // screen's contents fade in on it once it is nearly there, and the
+        // cover flies from the bar to its place.
+        // Under the open sheet: its anti-aliased rim at the window's edge
+        // let a line of the page's colors through.
+        Rectangle {
+            anchors.fill: parent
+            radius: window.windowRadius
+            color: "#0c0d12"
+            opacity: Math.max(0, (window.nowShown - 0.8) / 0.2)
+            visible: opacity > 0
+        }
+        GlassPanel {
+            id: nowSheet
+            readonly property real t: window.nowShown
+            visible: t > 0.001
+            opacity: Math.min(1, t / 0.12)
+            blocking: true
+            backdrop: scene
+            blurSource: sharedBlur
+            edge: window.edge
+            accent: Backend.nowAccent
+            coverColors: window.nowColors
+            fill: Qt.rgba(1, 1, 1, 0.07 * (1 - t))
+            // Open, it covers the window to its edges: ending on the
+            // sidebar's edge, the sidebar's rim showed through its own.
+            x: window.mix(player.x, 0, t)
+            y: window.mix(player.y, 0, t)
+            width: window.mix(player.width, window.width, t)
+            height: window.mix(player.height, window.height, t)
+            radius: window.mix(player.radius, window.windowRadius, t)
+            // The glass turns into a solid ground of the cover's colors as
+            // it grows: the page behind must not show through the screen.
+            Rectangle {
+                anchors.fill: parent
+                radius: nowSheet.radius
+                color: "#0c0d12"
+                opacity: nowSheet.t
+            }
+            // Two layers of the mesh: one alone lets half the dark ground
+            // through, and the screen should carry the cover's colors fully.
+            Repeater {
+                model: 2
+                MeshGradient {
+                    width: nowSheet.width
+                    height: nowSheet.height
+                    cornerRadius: nowSheet.radius
+                    colors: window.nowColors
+                    fallback: Backend.tint
+                    active: nowSheet.visible && window.active
+                    opacity: nowSheet.t
+                }
+            }
+            // Darkens the colors a little, so white text stays readable.
+            Rectangle {
+                anchors.fill: parent
+                radius: nowSheet.radius
+                color: Qt.rgba(0, 0, 0, 0.12 * nowSheet.t)
+            }
+        }
+        NowPlayingStage {
+            id: stage
+            x: window.margin
+            y: window.margin
+            width: window.width - window.margin * 2
+            height: window.height - window.margin * 2
+            visible: window.nowShown > 0.01
+            enabled: window.nowOpen
+            opacity: Math.max(0, (window.nowShown - 0.5) / 0.5)
+            transform: Translate { y: 16 * (1 - window.nowShown) }
+            accent: Backend.nowAccent
+            tab: window.nowTab
+            onChooseTab: tab => window.nowTab = tab
+            onClose: window.nowOpen = false
+        }
+        Connections {
+            target: Backend
+            function onNowJsonChanged() {
+                if (window.nowOpen)
+                    Backend.fetchNowCover();
+            }
+        }
+        RoundImage {
+            id: flyingCover
+            readonly property real t: window.nowShown
+            visible: t > 0.001
+            x: window.mix(player.x + player.inset, stage.x + stage.coverX, t)
+            y: window.mix(player.y + (player.height - player.thumbSize) / 2, stage.y + stage.coverY, t)
+            width: window.mix(player.thumbSize, stage.coverSize, t)
+            height: width
+            radius: window.mix(player.thumbRadius, 16, t)
+            source: Backend.nowCover !== "" ? Backend.nowCover : (JSON.parse(Backend.nowJson)?.cover ?? "")
+            HoverHandler { enabled: window.nowOpen; cursorShape: Qt.PointingHandCursor }
+            TapHandler { enabled: window.nowOpen; onTapped: window.nowOpen = false }
+        }
+
         // Dithering against banding in the backdrop's gradients. On top of
         // everything; it takes no input.
         ShaderEffect {
+            z: 3
             anchors.fill: parent
             property size size: Qt.size(width, height)
             property real amount: 2.0
@@ -893,6 +975,11 @@ Window {
     Shortcut {
         sequence: "Alt+Shift+N"
         onActivated: window.toggleNowPlaying()
+    }
+    Shortcut {
+        sequence: "Escape"
+        enabled: window.nowOpen && !menu.opened && !confirm.opened
+        onActivated: window.nowOpen = false
     }
     Shortcut {
         sequence: "Ctrl+B"
@@ -1267,11 +1354,11 @@ Window {
                 page.filterOpen = true;
                 page.filter = "fred";
             } else if (Backend.shotMenu === "nowplaying") {
-                window.openNowPlaying();
+                window.openNowPlaying("next");
             } else if (Backend.shotMenu === "settings") {
                 window.openSettings();
             } else if (Backend.shotMenu === "lyrics") {
-                window.openLyrics();
+                window.openNowPlaying("lyrics");
             } else if (Backend.shotMenu === "rename") {
                 page.renaming = true;
             } else if (Backend.shotMenu === "playlist") {

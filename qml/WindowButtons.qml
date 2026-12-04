@@ -16,6 +16,19 @@ GlassPanel {
     height: 40
     radius: height / 2
 
+    // Over the now-playing screen the glass would show the page behind
+    // that screen; a plain light capsule takes its place.
+    property real overStage: 0
+    glassOpacity: 1 - overStage
+    Rectangle {
+        anchors.fill: parent
+        radius: root.radius
+        color: Qt.rgba(1, 1, 1, 0.08)
+        border.width: 1
+        border.color: Qt.rgba(1, 1, 1, 0.1)
+        opacity: root.overStage
+    }
+
     Row {
         id: row
         anchors.centerIn: parent

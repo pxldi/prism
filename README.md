@@ -25,15 +25,18 @@ Changes made in other clients show up when you come back to the window.
 
 ![Album page while playing](docs/screenshots/album.webp)
 
-### Lyrics
+### Now playing and lyrics
 
-A mic button in the player opens the playing song's lyrics. Synced lines
-light up as they are sung and the page follows them; a click on a line jumps
-there. prism asks your server first and, for songs it has none for,
+A click on the player, away from its buttons, grows it into the now-playing
+screen: the cover large, the song's controls under it, and a panel with the
+lyrics, what comes next and the artist. Esc, the arrow at the top or the
+back button closes it again. The mic button opens it on the lyrics. Synced
+lines light up as they are sung and the panel follows them; a click on a
+line jumps there. prism asks your server first and, for songs it has none for,
 [LRCLIB](https://lrclib.net), the way [Feishin](https://github.com/jeffvli/feishin) does. That lookup can be
 turned off in Settings.
 
-![Synced lyrics](docs/screenshots/lyrics.webp)
+![The now-playing screen with synced lyrics](docs/screenshots/lyrics.webp)
 
 ### Playback and the queue
 
@@ -90,7 +93,7 @@ frameless window with its own controls and shadow.
 flowchart LR
     subgraph QML["QML (layout, animation, effects)"]
         Main["Main.qml<br/>pages, history, menu"]
-        Pages["AlbumPage · HomePage · SearchPage<br/>LyricsPage · SettingsPage · LoginPage<br/>Sidebar · PlayerBar · QueuePanel"]
+        Pages["AlbumPage · HomePage · SearchPage<br/>SettingsPage · LoginPage · NowPlayingStage<br/>Sidebar · PlayerBar · QueuePanel"]
         Glass["GlassPanel + shaders<br/>mesh · glass · liquid · edge"]
     end
 

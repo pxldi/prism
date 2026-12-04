@@ -112,6 +112,9 @@ pub mod qobject {
         /// { artistId, bio } for the playing song's artist, filled while
         /// the now-playing view is open.
         #[qproperty(QString, now_bio)]
+        /// The playing song's 1000 px cover as a file URL, once fetched;
+        /// empty until then.
+        #[qproperty(QString, now_cover)]
         /// Id of the page the queue came from: an album id or "liked".
         #[qproperty(QString, queue_source)]
         #[qproperty(bool, shuffle)]
@@ -157,6 +160,10 @@ pub mod qobject {
         /// now-playing view.
         #[qinvokable]
         fn fetch_now_bio(self: Pin<&mut Backend>);
+
+        /// Fetches the playing song's large cover for the now-playing view.
+        #[qinvokable]
+        fn fetch_now_cover(self: Pin<&mut Backend>);
 
         /// Reloads the sidebar library, without changing the page on
         /// screen; changes made in other clients show up.
@@ -406,6 +413,7 @@ pub struct BackendRust {
     now_colors_json: QString,
     now_accent: QColor,
     now_bio: QString,
+    now_cover: QString,
     queue_source: QString,
     shuffle: bool,
     repeat: QString,
@@ -541,6 +549,7 @@ impl Default for BackendRust {
             now_colors_json: QString::from("[]"),
             now_accent: rgb(p.accent),
             now_bio: QString::from("null"),
+            now_cover: QString::default(),
             queue_source: QString::default(),
             shuffle: saved.shuffle,
             repeat: QString::from(&saved.repeat),
@@ -1281,6 +1290,41 @@ impl qobject::Backend {
                 }
             })
             .ok();
+        });
+    }
+
+    fn fetch_now_cover(mut self: Pin<&mut Self>) {
+        let cover_id = usize::try_from(self.queue_index)
+            .ok()
+            .and_then(|i| self.queue.get(i))
+            .and_then(|e| e.song.cover_art.clone());
+        let Some(cover_id) = cover_id else {
+            self.as_mut().set_now_cover(QString::default());
+            return;
+        };
+        let big = covers::path(&cover_id, 1000);
+        if big.exists() {
+            self.as_mut().set_now_cover(QString::from(&covers::file_url(&big)));
+            return;
+        }
+        // The view shows the small cover until this one is there.
+        self.as_mut().set_now_cover(QString::default());
+        let Some(client) = self.client.clone() else { return };
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            if let Ok(path) = covers::get(&client, &cover_id, 1000) {
+                qt.queue(move |mut this| {
+                    let playing = usize::try_from(this.queue_index)
+                        .ok()
+                        .and_then(|i| this.queue.get(i))
+                        .and_then(|e| e.song.cover_art.as_deref())
+                        == Some(cover_id.as_str());
+                    if playing {
+                        this.as_mut().set_now_cover(QString::from(&covers::file_url(&path)));
+                    }
+                })
+                .ok();
+            }
         });
     }
 
