@@ -218,6 +218,12 @@ Item {
 
             Heading { text: qsTr("Window") }
             Toggle {
+                label: qsTr("Show a notification when the song changes")
+                checked: Backend.notifications
+                onToggled: Backend.setNotificationsEnabled(!Backend.notifications)
+            }
+            Note { text: qsTr("Only while prism is in the background.") }
+            Toggle {
                 label: qsTr("Translucent window")
                 checked: Backend.translucentWindow
                 enabled: root.blurAvailable

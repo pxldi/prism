@@ -889,6 +889,32 @@ Window {
         function onRequested(kind, item, at) { menu.show(kind, item, at); }
     }
 
+    // A desktop notification for each new song while the window is in the
+    // background (or always, under PRISM_TEST_NOTIFY). It waits a moment:
+    // during a change of song the player is not playing yet, a restored
+    // queue stays paused, and quick skips should not each show one.
+    property string notifiedId: ""
+    Connections {
+        target: Backend
+        function onNowJsonChanged() {
+            const id = JSON.parse(Backend.nowJson)?.id ?? "";
+            if (id !== "" && id !== window.notifiedId)
+                notifyDelay.restart();
+        }
+    }
+    Timer {
+        id: notifyDelay
+        interval: 600
+        onTriggered: {
+            const id = JSON.parse(Backend.nowJson)?.id ?? "";
+            if (id === "" || id === window.notifiedId || !Backend.playing)
+                return;
+            window.notifiedId = id;
+            if (Backend.notifications && (!window.active || Backend.testNotify))
+                Backend.notifyTrack();
+        }
+    }
+
     // The song being dragged to a playlist (SongDrag), beside the pointer.
     // Its hot spot is the pointer, so the sidebar's drop areas react to
     // where the pointer is.

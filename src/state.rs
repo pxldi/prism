@@ -34,6 +34,8 @@ pub struct State {
     pub fades: bool,
     /// The sidebar shows only icons and covers.
     pub sidebar_collapsed: bool,
+    /// A desktop notification when the song changes in the background.
+    pub notifications: bool,
 }
 
 impl Default for State {
@@ -52,6 +54,7 @@ impl Default for State {
             crossfade: 0.0,
             fades: true,
             sidebar_collapsed: false,
+            notifications: true,
         }
     }
 }
