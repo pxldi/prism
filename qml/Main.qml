@@ -1574,6 +1574,9 @@ Window {
                 page.pick(2, Qt.ShiftModifier);
                 Menus.open("songs", { id: JSON.stringify(page.pickedIds), count: page.pickedIds.length,
                                       liked: page.pickedLiked() }, page, 560, 560);
+            } else if (Backend.shotMenu === "savequeue") {
+                // With PLAY, which makes the save a dry report.
+                Backend.createPlaylist("Queue test", "queue", "");
             } else if (Backend.shotMenu === "mini") {
                 // Without minimizing the main window: a minimized window
                 // stops the frames the shot waits for.
