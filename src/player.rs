@@ -64,6 +64,11 @@ struct Inner {
     blend_next: AtomicBool,
     /// A crossfade is running: the deck that is not active is fading out.
     fading: AtomicBool,
+    /// The sleep timer's fade, 0..1, on top of both decks. Its own ramp,
+    /// so a pause, play or skip during it does not stop the timer.
+    sleep: Mutex<f64>,
+    /// Bumped to stop a running sleep fade.
+    sleep_run: AtomicU64,
     emit: Mutex<Option<Emit>>,
 }
 
@@ -116,6 +121,8 @@ impl Player {
                 fades: AtomicBool::new(false),
                 blend_next: AtomicBool::new(true),
                 fading: AtomicBool::new(false),
+                sleep: Mutex::new(1.0),
+                sleep_run: AtomicU64::new(0),
                 emit: Mutex::new(None),
             }),
         })
@@ -297,6 +304,41 @@ impl Player {
     pub fn set_blend_next(&self, on: bool) {
         self.inner.blend_next.store(on, Ordering::Relaxed);
     }
+
+    /// The sleep timer ran out: fades everything out over `seconds`, then
+    /// pauses and puts the volume back for the next play.
+    pub fn fade_to_sleep(&self, seconds: f64) {
+        let inner = self.inner.clone();
+        let run = inner.sleep_run.fetch_add(1, Ordering::SeqCst) + 1;
+        std::thread::spawn(move || {
+            let start = Instant::now();
+            loop {
+                if inner.sleep_run.load(Ordering::SeqCst) != run {
+                    return;
+                }
+                let t = (start.elapsed().as_secs_f64() / seconds.max(0.01)).min(1.0);
+                *inner.sleep.lock().unwrap() = 1.0 - t;
+                inner.apply();
+                if t >= 1.0 {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(30));
+            }
+            inner.interrupt();
+            for deck in &inner.decks {
+                let _ = deck.set_property("pause", true);
+            }
+            *inner.sleep.lock().unwrap() = 1.0;
+            inner.apply();
+        });
+    }
+
+    /// Stops a sleep fade and brings the volume back.
+    pub fn cancel_sleep(&self) {
+        self.inner.sleep_run.fetch_add(1, Ordering::SeqCst);
+        *self.inner.sleep.lock().unwrap() = 1.0;
+        self.inner.apply();
+    }
 }
 
 impl Inner {
@@ -326,8 +368,9 @@ impl Inner {
     /// amplitude, which is the cube of mpv's volume; its cube root goes in.
     fn apply(&self) {
         let (gain, volume) = *self.mix.lock().unwrap();
+        let sleep = *self.sleep.lock().unwrap();
         for (deck, g) in self.decks.iter().zip(gain) {
-            let _ = deck.set_property("volume", volume * g.clamp(0.0, 1.0).cbrt() * 100.0);
+            let _ = deck.set_property("volume", volume * (g * sleep).clamp(0.0, 1.0).cbrt() * 100.0);
         }
     }
 
@@ -775,6 +818,50 @@ mod tests {
         std::thread::sleep(Duration::from_millis(600));
         assert!(!deck.get_property::<bool>("pause").unwrap());
         assert_eq!(player.inner.mix.lock().unwrap().0[player.inner.active()], 1.0);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    #[ignore = "plays through mpv in real time"]
+    fn sleep_fades_out_then_pauses() {
+        assert_eq!(
+            std::env::var("PRISM_AO").as_deref(),
+            Ok("null"),
+            "run with PRISM_AO=null"
+        );
+        let dir = std::env::temp_dir().join(format!("prism-sleep-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = dir.join("a.wav");
+        tone(&a, 6.0, 440.0);
+        let player = Player::new(false, "no", "auto").unwrap();
+        player.set_volume(0.8);
+        player.load(&[a.to_string_lossy().into_owned()], 0, false).unwrap();
+        std::thread::sleep(Duration::from_millis(800));
+        let deck = player.inner.decks[player.inner.active()].clone();
+
+        player.fade_to_sleep(1.0);
+        std::thread::sleep(Duration::from_millis(500));
+        let half = deck.get_property::<f64>("volume").unwrap();
+        assert!(half > 1.0 && half < 79.0, "not fading: volume {half}");
+        assert!(
+            !deck.get_property::<bool>("pause").unwrap(),
+            "paused before the fade ended"
+        );
+        std::thread::sleep(Duration::from_millis(800));
+        assert!(deck.get_property::<bool>("pause").unwrap(), "never paused");
+        let back = deck.get_property::<f64>("volume").unwrap();
+        assert!((back - 80.0).abs() < 0.5, "volume not restored: {back}");
+
+        // A cancelled fade gives the volume back at once.
+        player.set_paused(false);
+        std::thread::sleep(Duration::from_millis(600));
+        player.fade_to_sleep(2.0);
+        std::thread::sleep(Duration::from_millis(500));
+        player.cancel_sleep();
+        std::thread::sleep(Duration::from_millis(100));
+        assert!((deck.get_property::<f64>("volume").unwrap() - 80.0).abs() < 0.5);
+        std::thread::sleep(Duration::from_millis(2000));
+        assert!(!deck.get_property::<bool>("pause").unwrap(), "paused after the cancel");
         let _ = std::fs::remove_dir_all(dir);
     }
 

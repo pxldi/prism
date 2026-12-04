@@ -12,7 +12,7 @@
 #   EDGE=aurora      glass edge: plain, grain, prism, aurora or lens
 #   ALBUM=0          open the n-th newest album
 #   SEARCH=text      open the search with this query
-#   MENU=song        open the right-click menu on a track (or album, sub,
+#   MENU=song        open the right-click menu on a track (or album, sub, sleep,
 #                    playlist; rename and confirm with START=playlist)
 #   QUEUE=1          start with the queue panel open
 #   SIDEBAR=collapsed  start with the narrow sidebar (or "expanded")

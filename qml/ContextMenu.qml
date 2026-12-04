@@ -53,6 +53,8 @@ Item {
     function build() {
         const k = kind, it = item;
         const entry = (label, icon, run, more) => Object.assign({ label: label, icon: icon, run: run }, more ?? {});
+        if (k === "sleep")
+            return sleepEntries(entry);
         const play = [];
         if (k !== "song")
             play.push(entry(qsTr("Play"), Icons.play, () => Backend.playItem(k, it.id)));
@@ -100,6 +102,21 @@ Item {
                 out.push({ separator: true });
             out.push(...group);
         }
+        return out;
+    }
+
+    // The sleep timer's choices, from the moon button in the player.
+    function sleepEntries(entry) {
+        const out = [];
+        if (SleepTimer.running) {
+            const status = SleepTimer.mode === "song" ? qsTr("Turn off (after this song)")
+                         : qsTr("Turn off (%1 min left)").arg(Math.max(1, Math.ceil(SleepTimer.remaining / 60)));
+            out.push(entry(status, Icons.close, () => SleepTimer.stop(), { active: true }));
+            out.push({ separator: true });
+        }
+        for (const m of [15, 30, 45, 60, 90])
+            out.push(entry(qsTr("Stop in %1 minutes").arg(m), Icons.moon, () => SleepTimer.start(m)));
+        out.push(entry(qsTr("Stop after this song"), Icons.moon, () => SleepTimer.atSongEnd()));
         return out;
     }
 

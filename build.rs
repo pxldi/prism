@@ -79,6 +79,7 @@ fn main() {
             .qml_file(QmlFile::from("qml/Theme.qml").singleton(true))
             .qml_file(QmlFile::from("qml/Icons.qml").singleton(true))
             .qml_file(QmlFile::from("qml/Menus.qml").singleton(true))
+            .qml_file(QmlFile::from("qml/SleepTimer.qml").singleton(true))
             .qml_file(QmlFile::from("qml/SongDrag.qml").singleton(true)),
     )
     .files(["src/bridge.rs"])
