@@ -42,6 +42,17 @@ pub struct State {
     pub close_to_tray: bool,
     /// The equalizer's gain in dB for each of its ten bands.
     pub equalizer: Vec<f64>,
+    /// The layout: "floating" (islands and a capsule player) or "classic".
+    pub look: String,
+    /// The floating player's glass: "liquid" or "classic".
+    pub pill_glass: String,
+    /// What the floating player shows besides its fixed controls, when it
+    /// has room: the mini player button, the sleep timer and the times.
+    pub pill_mini: bool,
+    pub pill_sleep: bool,
+    pub pill_times: bool,
+    /// The floating player's volume: "popup" over its icon, or "inline".
+    pub pill_volume: String,
 }
 
 impl Default for State {
@@ -64,6 +75,12 @@ impl Default for State {
             tray: true,
             close_to_tray: false,
             equalizer: vec![0.0; 10],
+            look: "floating".into(),
+            pill_glass: "liquid".into(),
+            pill_mini: true,
+            pill_sleep: true,
+            pill_times: true,
+            pill_volume: "popup".into(),
         }
     }
 }
@@ -112,6 +129,21 @@ pub fn load() -> State {
             "auto".into()
         } else {
             state.audio_device
+        },
+        look: if ["floating", "classic"].contains(&state.look.as_str()) {
+            state.look
+        } else {
+            "floating".into()
+        },
+        pill_glass: if ["liquid", "classic"].contains(&state.pill_glass.as_str()) {
+            state.pill_glass
+        } else {
+            "liquid".into()
+        },
+        pill_volume: if ["popup", "inline"].contains(&state.pill_volume.as_str()) {
+            state.pill_volume
+        } else {
+            "popup".into()
         },
         ..state
     }

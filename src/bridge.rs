@@ -127,9 +127,15 @@ pub mod qobject {
         #[qproperty(QString, viz_frame)]
         /// PRISM_VIZ_TRACE: the visualizer logs how old its frames are.
         #[qproperty(bool, viz_trace)]
-        /// The player's glass: "liquid" (default) or "classic" (PRISM_PILL),
-        /// for comparing the two.
+        /// The player's glass: "liquid" (default) or "classic". Saved;
+        /// PRISM_PILL overrides it for screenshots.
         #[qproperty(QString, pill_glass)]
+        /// What the floating player shows when it has room (Settings, UI).
+        #[qproperty(bool, pill_mini)]
+        #[qproperty(bool, pill_sleep)]
+        #[qproperty(bool, pill_times)]
+        /// The floating player's volume: "popup" or "inline".
+        #[qproperty(QString, pill_volume)]
         #[qproperty(bool, playing)]
         #[qproperty(f64, position)]
         #[qproperty(f64, duration)]
@@ -228,6 +234,23 @@ pub mod qobject {
 
         #[qinvokable]
         fn set_translucent(self: Pin<&mut Backend>, enabled: bool);
+
+        /// "floating" or "classic".
+        #[qinvokable]
+        fn set_look_style(self: Pin<&mut Backend>, look: &QString);
+
+        /// "liquid" or "classic".
+        #[qinvokable]
+        fn set_pill_glass_style(self: Pin<&mut Backend>, glass: &QString);
+
+        /// Shows or hides one of the floating player's extras: "mini",
+        /// "sleep" or "times".
+        #[qinvokable]
+        fn set_pill_item(self: Pin<&mut Backend>, item: &QString, shown: bool);
+
+        /// "popup" or "inline".
+        #[qinvokable]
+        fn set_pill_volume_style(self: Pin<&mut Backend>, style: &QString);
 
         #[qinvokable]
         fn set_autoplay_enabled(self: Pin<&mut Backend>, enabled: bool);
@@ -525,6 +548,10 @@ pub struct BackendRust {
     /// Songs played lately, newest last, so Autoplay does not repeat them.
     played: std::collections::VecDeque<String>,
     pill_glass: QString,
+    pill_mini: bool,
+    pill_sleep: bool,
+    pill_times: bool,
+    pill_volume: QString,
     playing: bool,
     position: f64,
     duration: f64,
@@ -629,7 +656,7 @@ impl Default for BackendRust {
             tint: rgb(p.tint),
             backdrop_style: QString::from(&std::env::var("PRISM_BACKDROP").unwrap_or_else(|_| "mesh".into())),
             colors_json: QString::from(&colors_json(&p)),
-            look: QString::from(&std::env::var("PRISM_LOOK").unwrap_or_else(|_| "floating".into())),
+            look: QString::from(&std::env::var("PRISM_LOOK").unwrap_or_else(|_| saved.look.clone())),
             edge: QString::from(&std::env::var("PRISM_EDGE").unwrap_or_else(|_| "aurora".into())),
             shot_path: QString::default(),
             shot_delay: 0,
@@ -683,7 +710,11 @@ impl Default for BackendRust {
             capture: None,
             autoplay_pending: false,
             played: std::collections::VecDeque::new(),
-            pill_glass: QString::from(&std::env::var("PRISM_PILL").unwrap_or_else(|_| "liquid".into())),
+            pill_glass: QString::from(&std::env::var("PRISM_PILL").unwrap_or_else(|_| saved.pill_glass.clone())),
+            pill_mini: saved.pill_mini,
+            pill_sleep: saved.pill_sleep,
+            pill_times: saved.pill_times,
+            pill_volume: QString::from(&saved.pill_volume),
             playing: false,
             position: 0.0,
             duration: 0.0,
@@ -1212,6 +1243,19 @@ impl qobject::Backend {
                 None => self.visualizer.to_string(),
             },
             translucent: self.translucent_window,
+            // Likewise a layout or glass forced by PRISM_LOOK or PRISM_PILL.
+            look: match std::env::var_os("PRISM_LOOK") {
+                Some(_) => state::load().look,
+                None => self.look.to_string(),
+            },
+            pill_glass: match std::env::var_os("PRISM_PILL") {
+                Some(_) => state::load().pill_glass,
+                None => self.pill_glass.to_string(),
+            },
+            pill_mini: self.pill_mini,
+            pill_sleep: self.pill_sleep,
+            pill_times: self.pill_times,
+            pill_volume: self.pill_volume.to_string(),
         }
         .save();
     }
@@ -2004,6 +2048,37 @@ impl qobject::Backend {
     fn set_translucent(mut self: Pin<&mut Self>, enabled: bool) {
         self.as_mut().set_translucent_window(enabled);
         self.save_state();
+    }
+
+    fn set_look_style(mut self: Pin<&mut Self>, look: &QString) {
+        if matches!(look.to_string().as_str(), "floating" | "classic") {
+            self.as_mut().set_look(look.clone());
+            self.save_state();
+        }
+    }
+
+    fn set_pill_glass_style(mut self: Pin<&mut Self>, glass: &QString) {
+        if matches!(glass.to_string().as_str(), "liquid" | "classic") {
+            self.as_mut().set_pill_glass(glass.clone());
+            self.save_state();
+        }
+    }
+
+    fn set_pill_item(mut self: Pin<&mut Self>, item: &QString, shown: bool) {
+        match item.to_string().as_str() {
+            "mini" => self.as_mut().set_pill_mini(shown),
+            "sleep" => self.as_mut().set_pill_sleep(shown),
+            "times" => self.as_mut().set_pill_times(shown),
+            _ => return,
+        }
+        self.save_state();
+    }
+
+    fn set_pill_volume_style(mut self: Pin<&mut Self>, style: &QString) {
+        if matches!(style.to_string().as_str(), "popup" | "inline") {
+            self.as_mut().set_pill_volume(style.clone());
+            self.save_state();
+        }
     }
 
     fn set_visualizer_style(mut self: Pin<&mut Self>, style: &QString) {

@@ -1232,7 +1232,7 @@ Window {
         sequence: "Ctrl+Shift+L"
         onActivated: {
             const looks = ["classic", "floating"];
-            window.look = looks[(looks.indexOf(window.look) + 1) % looks.length];
+            Backend.setLookStyle(looks[(looks.indexOf(window.look) + 1) % looks.length]);
         }
     }
 
