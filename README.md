@@ -68,6 +68,9 @@ other on an album still play without a gap.
 The moon button in the player sets a sleep timer: stop in 15 to 90 minutes
 or after the current song. The music fades out before it stops.
 
+While prism is in the background, each new song shows a desktop
+notification with its cover. Settings turns it off.
+
 ![Liked Songs scrolled, with the top bar docked and the queue panel open](docs/screenshots/queue.webp)
 
 ### Playlists
