@@ -11,6 +11,7 @@ dirs = "=6.0.0"
 getrandom = "=0.3.4"
 image = { version = "=0.25.9", default-features = false, features = ["jpeg", "png", "webp"] }
 keyring-core = "=1.1.0"
+ksni = "=0.3.8"
 libc = "=0.2.191"
 libmpv2 = { version = "=7.0.1", default-features = false }
 md5 = "=0.8.0"

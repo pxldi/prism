@@ -1145,6 +1145,54 @@ Window {
         sequence: "Alt+Shift+M"
         onActivated: window.openMini()
     }
+
+    // The tray icon. A click shows the window or hides it when it is up;
+    // closing hides it there too when the setting asks for that.
+    property bool maximizedBeforeHide: false
+    function hideMain() {
+        maximizedBeforeHide = maximized;
+        window.hide();
+    }
+    function showMain() {
+        if (mini.visible)
+            closeMini();
+        else if (!window.visible || window.visibility === Window.Minimized)
+            maximizedBeforeHide ? window.showMaximized() : window.showNormal();
+        // KWin finds the window only once it is mapped again.
+        raiseLater.restart();
+    }
+    Timer {
+        id: raiseLater
+        interval: 150
+        onTriggered: Backend.raiseMainWindow(mini.title)
+    }
+    // Qt 6's quit() asks every window to close first and gives up when one
+    // refuses, so a quit from the tray has to get past the hiding below.
+    property bool quitting: false
+    onClosing: close => {
+        if (Backend.trayIcon && Backend.closeToTray && !quitting) {
+            close.accepted = false;
+            window.hideMain();
+        }
+    }
+    Connections {
+        target: Backend
+        function onTrayAction(action) {
+            if (action === "toggle")
+                window.visible && window.visibility !== Window.Minimized && !mini.visible
+                    ? window.hideMain() : window.showMain();
+            else if (action === "show")
+                window.showMain();
+            else if (action === "mini")
+                mini.visible ? window.closeMini() : window.openMini();
+            else if (action === "quit") {
+                window.quitting = true;
+                Qt.quit();
+            }
+        }
+        function onNowJsonChanged() { Backend.updateTray(); }
+        function onPlayingChanged() { Backend.updateTray(); }
+    }
     // PRISM_TEST_MINI: open the mini player, then minimize the main window
     // the way a user would. A KWin script can then check that the mini
     // player stays up and above.

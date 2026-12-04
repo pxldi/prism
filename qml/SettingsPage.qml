@@ -264,6 +264,19 @@ Item {
             }
             Note { text: qsTr("Only while prism is in the background.") }
             Toggle {
+                label: qsTr("Show an icon in the system tray")
+                checked: Backend.trayIcon
+                onToggled: Backend.setTrayEnabled(!Backend.trayIcon)
+            }
+            Note { text: qsTr("A click shows or hides the window, a middle click pauses.") }
+            Toggle {
+                label: qsTr("Keep playing in the tray when the window closes")
+                checked: Backend.closeToTray
+                enabled: Backend.trayIcon
+                onToggled: Backend.setCloseToTrayEnabled(!Backend.closeToTray)
+            }
+            Note { text: qsTr("Quit from the tray icon's menu.") }
+            Toggle {
                 label: qsTr("Translucent window")
                 checked: Backend.translucentWindow
                 enabled: root.blurAvailable
