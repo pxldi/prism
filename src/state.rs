@@ -36,6 +36,8 @@ pub struct State {
     pub sidebar_collapsed: bool,
     /// A desktop notification when the song changes in the background.
     pub notifications: bool,
+    /// The equalizer's gain in dB for each of its ten bands.
+    pub equalizer: Vec<f64>,
 }
 
 impl Default for State {
@@ -55,6 +57,7 @@ impl Default for State {
             fades: true,
             sidebar_collapsed: false,
             notifications: true,
+            equalizer: vec![0.0; 10],
         }
     }
 }

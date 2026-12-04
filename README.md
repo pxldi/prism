@@ -65,6 +65,9 @@ Pause, play and skip fade briefly. In Settings, a crossfade of 2 to 12
 seconds blends the end of each song into the next; songs that run into each
 other on an album still play without a gap.
 
+Settings has a 10-band equalizer with presets. Boosts turn the whole song
+down by as much, so nothing clips.
+
 The moon button in the player sets a sleep timer: stop in 15 to 90 minutes
 or after the current song. The music fades out before it stops.
 
