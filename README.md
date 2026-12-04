@@ -85,7 +85,8 @@ apps no way to do it themselves.
 
 Create a playlist from the sidebar or from any song or album, rename it by
 clicking its title, remove songs from it, or delete it. Drag a song onto
-one of your playlists in the sidebar to add it. Covers the server
+one of your playlists in the sidebar to add it. "Save as playlist" in the queue
+panel keeps the queue as a playlist. Covers the server
 redraws from the songs update by themselves.
 
 ![A playlist](docs/screenshots/playlist.webp)

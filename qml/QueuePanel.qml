@@ -25,6 +25,7 @@ GlassPanel {
         font.weight: Font.Bold
     }
     IconButton {
+        id: closeButton
         anchors.right: parent.right
         anchors.rightMargin: 12
         anchors.verticalCenter: title.verticalCenter
@@ -32,6 +33,22 @@ GlassPanel {
         icon: Icons.close
         iconSize: 16
         onClicked: root.close()
+    }
+    // The song playing and what comes next become a playlist, which opens.
+    Text {
+        anchors.right: closeButton.left
+        anchors.rightMargin: 8
+        anchors.verticalCenter: title.verticalCenter
+        visible: root.now !== null
+        text: qsTr("Save as playlist")
+        color: saveHover.hovered ? Theme.text : Theme.textDim
+        font.family: Theme.font
+        font.pixelSize: 13
+        font.weight: Font.DemiBold
+        HoverHandler { id: saveHover; cursorShape: Qt.PointingHandCursor }
+        TapHandler {
+            onTapped: Backend.createPlaylist(qsTr("Queue, %1").arg(Qt.formatDate(new Date(), "d MMM yyyy")), "queue", "")
+        }
     }
 
     // The playing song stays on top; only what comes next scrolls.
