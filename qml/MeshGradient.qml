@@ -15,6 +15,8 @@ ShaderEffect {
     property real shade: 0
     // Rounded corners of the window, cut in the shader.
     property real cornerRadius: 0
+    // 0..1, the bass on the now-playing screen: the blobs grow and glow.
+    property real swell: 0
 
     // 20 steps a second are plenty for a 90 s loop and let the window
     // render a third as often while idle.
@@ -37,10 +39,10 @@ ShaderEffect {
     function blob(i) {
         const b = paths[i];
         // Large enough that neighbors overlap well past their midpoints.
-        const r = Math.max(width, height) * 0.58 * b.size;
+        const r = Math.max(width, height) * 0.58 * b.size * (1 + 0.18 * swell);
         return Qt.vector4d(width * (b.cx + b.ax * Math.sin(phase * b.fx + b.p)),
                            height * (b.cy + b.ay * Math.cos(phase * b.fy + b.p)),
-                           r, 0.5);
+                           r, 0.5 + 0.15 * swell);
     }
 
     // Colors animate on a change of album.

@@ -1,4 +1,5 @@
 mod bridge;
+mod capture;
 mod cli;
 mod covers;
 mod credentials;
@@ -7,6 +8,7 @@ mod mpris;
 mod palette;
 mod playback;
 mod player;
+mod spectrum;
 mod state;
 mod subsonic;
 

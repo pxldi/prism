@@ -172,6 +172,9 @@ impl Player {
 
     pub fn set_audio_device(&self, name: &str) {
         let _ = self.mpv.set_property("audio-device", name);
+        // The same name may stand for a new node: the visualizer's loopback
+        // is rebuilt for a new output, and mpv would stay on the old one.
+        let _ = self.mpv.command("ao-reload", &[]);
     }
 
     /// The outputs mpv can play to, as (name, description); "auto" first.

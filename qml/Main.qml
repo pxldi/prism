@@ -624,13 +624,19 @@ Window {
                     fallback: Backend.tint
                     active: nowSheet.visible && window.active
                     opacity: nowSheet.t
+                    swell: stage.viz.bass
                 }
             }
-            // Darkens the colors a little, so white text stays readable.
+            // Darkens the colors a little, so white text stays readable;
+            // loud, bright music lifts it, so the colors pulse with it.
+            // The NCS and Trap Nation rings sit on dark scenes on the
+            // channels, and a ring in the song's color needs the contrast.
             Rectangle {
                 anchors.fill: parent
                 radius: nowSheet.radius
-                color: Qt.rgba(0, 0, 0, 0.12 * nowSheet.t)
+                property real dim: ({ ncs: 0.5, trapnation: 0.3, galaxy: 0.35 })[stage.viz.style] ?? 0.16
+                Behavior on dim { NumberAnimation { duration: 400 } }
+                color: Qt.rgba(0, 0, 0, (dim - 0.1 * stage.viz.level * (0.5 + stage.viz.brightness)) * nowSheet.t)
             }
         }
         NowPlayingStage {
@@ -644,6 +650,8 @@ Window {
             opacity: Math.max(0, (window.nowShown - 0.5) / 0.5)
             transform: Translate { y: 16 * (1 - window.nowShown) }
             accent: Backend.nowAccent
+            colors: window.nowColors
+            live: window.nowOpen && window.visibility !== Window.Minimized
             tab: window.nowTab
             onChooseTab: tab => window.nowTab = tab
             onClose: window.nowOpen = false
@@ -659,14 +667,32 @@ Window {
             id: flyingCover
             readonly property real t: window.nowShown
             visible: t > 0.001
-            x: window.mix(player.x + player.inset, stage.x + stage.coverX, t)
-            y: window.mix(player.y + (player.height - player.thumbSize) / 2, stage.y + stage.coverY, t)
-            width: window.mix(player.thumbSize, stage.coverSize, t)
+            readonly property real size: stage.coverSize * stage.coverScale
+            // It grows from the bar and pulses with the music: decode once,
+            // at the stage's size.
+            decodeWidth: stage.coverSize
+            decodeHeight: stage.coverSize
+            x: window.mix(player.x + player.inset, stage.x + stage.coverX + (stage.coverSize - size) / 2 + stage.shakeX, t)
+            y: window.mix(player.y + (player.height - player.thumbSize) / 2, stage.y + stage.coverY + (stage.coverSize - size) / 2 + stage.shakeY, t)
+            width: window.mix(player.thumbSize, size, t)
             height: width
-            radius: window.mix(player.thumbRadius, 16, t)
+            radius: window.mix(player.thumbRadius, stage.coverRadius, t)
+            opacity: window.mix(1, stage.coverOpacity, t)
             source: Backend.nowCover !== "" ? Backend.nowCover : (JSON.parse(Backend.nowJson)?.cover ?? "")
             HoverHandler { enabled: window.nowOpen; cursorShape: Qt.PointingHandCursor }
             TapHandler { enabled: window.nowOpen; onTapped: window.nowOpen = false }
+        }
+        // Galaxy's front half, over the cover; the stage draws the back half.
+        Galaxy {
+            x: stage.x
+            y: stage.y
+            width: stage.width
+            height: stage.height
+            visible: stage.visible && stage.style === "galaxy"
+            opacity: stage.opacity
+            transform: Translate { y: 16 * (1 - window.nowShown) }
+            viz: stage.viz
+            front: true
         }
 
         // Dithering against banding in the backdrop's gradients. On top of

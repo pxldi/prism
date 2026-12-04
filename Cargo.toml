@@ -15,6 +15,8 @@ libc = "=0.2.191"
 libmpv2 = { version = "=7.0.1", default-features = false }
 md5 = "=0.8.0"
 mpris-server = { version = "=0.11.0", features = ["tokio"] }
+pipewire = { version = "=0.10.1", features = ["v0_3_44"] }
+realfft = "=3.5.1"
 reqwest = { version = "=0.13.5", default-features = false, features = ["blocking", "json", "query", "rustls"] }
 rpassword = "=7.4.0"
 serde = { version = "=1.0.228", features = ["derive"] }

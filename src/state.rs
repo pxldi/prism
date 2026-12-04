@@ -26,6 +26,8 @@ pub struct State {
     pub translucent: bool,
     /// Whether similar songs follow when the queue runs out.
     pub autoplay: bool,
+    /// The now-playing visualizer: "galaxy", "trapnation", "ncs" or "off".
+    pub visualizer: String,
 }
 
 impl Default for State {
@@ -40,6 +42,7 @@ impl Default for State {
             lrclib: true,
             translucent: true,
             autoplay: true,
+            visualizer: "galaxy".into(),
         }
     }
 }
@@ -73,6 +76,11 @@ pub fn load() -> State {
             state.replaygain
         } else {
             "album".into()
+        },
+        visualizer: if ["galaxy", "trapnation", "ncs", "off"].contains(&state.visualizer.as_str()) {
+            state.visualizer
+        } else {
+            "galaxy".into()
         },
         audio_device: if state.audio_device.is_empty() {
             "auto".into()

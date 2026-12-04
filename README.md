@@ -38,6 +38,18 @@ turned off in Settings.
 
 ![The now-playing screen with synced lyrics](docs/screenshots/lyrics.webp)
 
+Behind the cover a visualizer moves with the music, in one of three styles
+picked in Settings:
+
+- **Galaxy**, the default: a spiral disc of dots in the cover's colors, with
+  a ring that wraps around the cover and stars flying past.
+- **Trap Nation**: the cover in a circle, with rainbow wings that follow the
+  bass.
+- **NCS**: a glowing orb of dots, after the NCS channel.
+
+It listens to what prism plays through PipeWire and delays the sound by
+50 ms, so the picture lands with the beat.
+
 ### Playback and the queue
 
 prism plays through libmpv: gapless, with ReplayGain and every codec mpv
@@ -85,6 +97,7 @@ frameless window with its own controls and shadow.
 | Lyrics | the server's OpenSubsonic lyrics, then [LRCLIB](https://lrclib.net) |
 | Media keys | MPRIS over D-Bus (`mpris-server`) |
 | Window | KWindowSystem (KF6) for the window shadow |
+| Visualizer | PipeWire capture (`pipewire`), an FFT (`realfft`), GLSL shaders |
 | Rendering | Qt RHI on Vulkan by default |
 
 ## Architecture
@@ -145,12 +158,12 @@ scrolling.
 
 ## Building
 
-prism needs Qt 6.12, KF6 KWindowSystem and libmpv. On Arch Linux:
+prism needs Qt 6.12, KF6 KWindowSystem, libmpv and PipeWire. On Arch Linux:
 
 ```sh
 sudo pacman -S --needed rust clang cmake ninja pkgconf \
     qt6-base qt6-declarative qt6-shadertools qt6-svg qt6-tools \
-    kwindowsystem mpv
+    kwindowsystem mpv libpipewire
 cargo build --release
 ```
 
@@ -199,6 +212,11 @@ tools/install --pin
   tested against.
 - [LRCLIB](https://lrclib.net), free synced lyrics for songs the server has
   none for.
+- [spicetify-visualizer](https://github.com/Konsl/spicetify-visualizer) by
+  Konsl (MIT), whose NCS orb the NCS style ports, and Stefan Gustavson's
+  [webgl-noise](https://github.com/stegu/webgl-noise) (MIT) for its noise.
+  The [Noctalia NCS plugin](https://github.com/BiparJoy/noctalia-ncs-visualizer)
+  showed how to drive and light it.
 - [OpenSubsonic](https://opensubsonic.netlify.app) and the
   [Subsonic API](https://www.subsonic.org/pages/api.jsp), which prism speaks.
 - Apple's [Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/liquid-glass),
@@ -208,6 +226,7 @@ tools/install --pin
   [mpv](https://mpv.io) through [libmpv2](https://docs.rs/libmpv2),
   [KWindowSystem](https://invent.kde.org/frameworks/kwindowsystem),
   [mpris-server](https://docs.rs/mpris-server), [reqwest](https://docs.rs/reqwest),
+  [pipewire](https://docs.rs/pipewire), [realfft](https://docs.rs/realfft),
   [keyring-core](https://docs.rs/keyring-core) with
   [zbus-secret-service-keyring-store](https://docs.rs/zbus-secret-service-keyring-store)
   and [image](https://docs.rs/image). The icon is rendered with

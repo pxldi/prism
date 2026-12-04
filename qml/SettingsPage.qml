@@ -164,6 +164,28 @@ Item {
             }
             Note { text: qsTr("Songs like the one playing are added from your library, so the music does not stop.") }
 
+            Heading { text: qsTr("Visualizer") }
+            Label { text: qsTr("On the now-playing screen") }
+            Row {
+                x: 32
+                spacing: 8
+                Repeater {
+                    model: [
+                        { style: "galaxy", label: qsTr("Galaxy") },
+                        { style: "trapnation", label: qsTr("Trap Nation") },
+                        { style: "ncs", label: qsTr("NCS") },
+                        { style: "off", label: qsTr("Off") },
+                    ]
+                    Pill {
+                        required property var modelData
+                        label: modelData.label
+                        selected: Backend.visualizer === modelData.style
+                        onClicked: Backend.setVisualizerStyle(modelData.style)
+                    }
+                }
+            }
+            Note { text: qsTr("Listens to prism's own playback only, and only while the now-playing screen is open.") }
+
             Heading { text: qsTr("Lyrics") }
             Toggle {
                 label: qsTr("Look up lyrics the server does not have on LRCLIB")

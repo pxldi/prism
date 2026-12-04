@@ -15,6 +15,10 @@ Item {
     property string tab: "lyrics"
     signal chooseTab(string tab)
     signal close
+    // Open and on screen: the visualizer runs.
+    property bool live: false
+    property var colors: []
+    readonly property alias viz: visualizer
 
     readonly property var now: JSON.parse(Backend.nowJson)
     readonly property var bio: JSON.parse(Backend.nowBio)
@@ -32,6 +36,28 @@ Item {
     readonly property real infoWidth: Math.min(leftWidth, Math.max(coverSize, 440))
     readonly property real coverX: pad + (leftWidth - coverSize) / 2
     readonly property real coverY: Math.max(headroom, (height - coverSize - 28 - infoHeight) / 2)
+
+    // Where Main draws the cover in each visualizer style: Trap Nation
+    // wants a round one in the middle of its shape, NCS shows its ring
+    // and sphere in the cover's place.
+    readonly property string style: Backend.visualizer
+    readonly property real coverScale: style === "trapnation" ? 0.74 * (1 + 0.06 * visualizer.lowPeak) : style === "galaxy" ? 0.5 * (1 + 0.04 * visualizer.kick) : 1
+    readonly property real coverRadius: style === "trapnation" ? coverSize * coverScale / 2 : style === "galaxy" ? 10 : 16
+    readonly property real coverOpacity: style === "ncs" ? 0 : 1
+    readonly property real shakeX: style === "trapnation" ? visualizer.shakeX : 0
+    readonly property real shakeY: style === "trapnation" ? visualizer.shakeY : 0
+
+    Visualizer {
+        id: visualizer
+        anchors.fill: parent
+        style: root.style
+        live: root.live
+        center: Qt.point(root.coverX + root.coverSize / 2, root.coverY + root.coverSize / 2)
+        coverSize: root.coverSize
+        fadeX: panel.x
+        colors: root.colors
+        accent: root.accent
+    }
 
     // The song's place in the panel's lists and the bio are fetched only
     // while they are shown.

@@ -10,6 +10,10 @@ Item {
 
     property alias source: image.source
     property real radius: 8
+    // The size to decode at. An image whose size animates sets its largest
+    // size here: decoding at every step reloads it and it flickers.
+    property real decodeWidth: width
+    property real decodeHeight: height
     readonly property bool ready: image.status === Image.Ready
     readonly property real dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
 
@@ -23,7 +27,7 @@ Item {
     Image {
         id: image
         anchors.fill: parent
-        sourceSize: Qt.size(Math.ceil(root.width * root.dpr), Math.ceil(root.height * root.dpr))
+        sourceSize: Qt.size(Math.ceil(root.decodeWidth * root.dpr), Math.ceil(root.decodeHeight * root.dpr))
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
         smooth: true
