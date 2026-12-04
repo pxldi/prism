@@ -1141,6 +1141,24 @@ Window {
         sequence: "Alt+Shift+M"
         onActivated: window.openMini()
     }
+    // PRISM_TEST_MINI: open the mini player, then minimize the main window
+    // the way a user would. A KWin script can then check that the mini
+    // player stays up and above.
+    Timer {
+        property int step: 0
+        interval: 1500
+        repeat: true
+        running: Backend.testMini
+        onTriggered: {
+            switch (step++) {
+            case 1: console.log("minitest open"); window.openMini(); break;
+            case 2: console.log("minitest restore"); window.closeMini(); break;
+            case 3: console.log("minitest reopen"); window.openMini(); break;
+            case 4: console.log("minitest minimize main"); window.showMinimized(); break;
+            case 9: Qt.quit(); break;
+            }
+        }
+    }
 
     Shortcut {
         sequence: "Alt+Shift+S"

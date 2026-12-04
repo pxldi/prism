@@ -27,18 +27,20 @@ Window {
     minimumHeight: height
     maximumHeight: height
     flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+    // Declared inside the main window, it would be that window's transient
+    // child, and KWin minimizes those along with their parent.
+    transientParent: null
     color: "transparent"
 
     // KWin only sees the window once it is mapped, so the script waits a
-    // moment; the first time it also moves the window to the bottom right.
-    property bool placed: false
+    // moment. It also moves the window to the bottom right each time: KWin
+    // places a window shown again anew, in the middle.
     onVisibleChanged: if (visible) settle.restart()
     Timer {
         id: settle
         interval: 200
         onTriggered: {
-            Backend.keepWindowAbove(mini.title, mini.pinned, !mini.placed);
-            mini.placed = true;
+            Backend.keepWindowAbove(mini.title, mini.pinned, true);
             Backend.windowShadow(mini.radius, true);
         }
     }
