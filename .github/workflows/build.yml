@@ -148,6 +148,8 @@ jobs:
           & "$bin\lib.exe" "/def:$def" /machine:x64 "/out:$dir\mpv.lib"
           "LIB=$dir;$env:LIB" >> $env:GITHUB_ENV
           "MPV_DIR=$dir" >> $env:GITHUB_ENV
+          # Test binaries load libmpv-2.dll at start.
+          $dll.DirectoryName >> $env:GITHUB_PATH
 
       - name: Cache cargo
         uses: actions/cache@v4
@@ -161,6 +163,11 @@ jobs:
 
       - name: Build
         run: cargo build --release --locked
+
+      # Only the tests that cover Windows-specific code; the rest still
+      # assume PipeWire or D-Bus.
+      - name: Test
+        run: cargo test --release --locked covers::
 
       - name: Package
         shell: pwsh
