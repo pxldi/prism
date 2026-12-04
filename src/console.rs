@@ -36,6 +36,37 @@ unsafe extern "system" {
     ) -> *mut c_void;
 }
 
+/// Appends every panic to %LOCALAPPDATA%\prism\prism.log as well: started
+/// from Explorer, prism has no console, so a panic would close it without a
+/// trace.
+pub fn log_panics() {
+    let Some(dir) = dirs::cache_dir().map(|d| d.join("prism")) else {
+        return;
+    };
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        use std::io::Write;
+        let _ = std::fs::create_dir_all(&dir);
+        if let Ok(mut log) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("prism.log"))
+        {
+            let secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            let thread = std::thread::current();
+            let _ = writeln!(
+                log,
+                "[{secs}] panic in thread {}: {info}\n{}",
+                thread.name().unwrap_or("?"),
+                std::backtrace::Backtrace::force_capture()
+            );
+        }
+        previous(info);
+    }));
+}
+
 /// Attaches to the console of the terminal prism was started from, if any.
 /// Handles the terminal redirected (`prism api ... > out.json`) stay as they
 /// are; only the missing ones are pointed at the console.

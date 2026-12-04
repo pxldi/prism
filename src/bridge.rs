@@ -1489,10 +1489,18 @@ impl qobject::Backend {
             .ok()
             .and_then(|i| self.queue.get(i))
             .map(|e| {
+                // Versioned, so the URL changes once fetch_playing_cover has
+                // the file: an Image given the same URL again does not retry
+                // a load that failed while the file was missing.
+                let cover = e
+                    .song
+                    .cover_art
+                    .as_deref()
+                    .map(|c| covers::versioned_url(&covers::path(c, 128)));
                 json!({
                     "id": e.song.id, "title": e.song.title, "artist": e.song.artist,
                     "artistId": e.song.artist_id,
-                    "album": e.album_name, "albumId": e.album_id, "cover": e.cover,
+                    "album": e.album_name, "albumId": e.album_id, "cover": cover,
                     "coverId": e.song.cover_art,
                     "duration": e.song.duration, "starred": e.song.starred.is_some(),
                 })

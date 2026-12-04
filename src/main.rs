@@ -32,8 +32,11 @@ use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QUrl};
 
 fn main() {
     #[cfg(windows)]
-    if std::env::args().nth(1).is_some() {
-        console::attach();
+    {
+        if std::env::args().nth(1).is_some() {
+            console::attach();
+        }
+        console::log_panics();
     }
     match std::env::args().nth(1).as_deref() {
         Some("login") => exit_with(cli::login()),
