@@ -15,10 +15,12 @@ GlassPanel {
     // A click on the bar, away from its controls, opens the now-playing
     // view.
     signal toggleNowPlaying
-    // A narrow pill (queue panel open, small window) drops the volume
-    // slider first, then the times, so nothing spills out of the capsule.
-    readonly property bool narrow: width < 820
-    readonly property bool tight: width < 700
+    // A narrow pill drops the mini player button, the sleep timer and the
+    // volume slider, a tight one also the times, so the seek bar keeps some
+    // 150 px. Everything else in the row is fixed: about 915 px with all of
+    // it, 705 px narrow, 635 px tight. At its 920 px cap the pill is narrow.
+    readonly property bool narrow: width < 1060
+    readonly property bool tight: width < 860
     signal toggleQueue
     signal openMini
     // The playing track, or null before anything was played.
