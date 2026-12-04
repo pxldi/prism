@@ -1,0 +1,14 @@
+[Desktop Entry]
+Name=prism
+Comment=Search the music library and play it in prism
+Type=Service
+Icon=dev.pxldi.prism
+X-KDE-PluginInfo-Name=prism
+X-KDE-PluginInfo-Version=1.0
+X-KDE-PluginInfo-License=GPL
+X-KDE-PluginInfo-EnabledByDefault=true
+X-Plasma-API=DBus
+X-Plasma-DBusRunner-Service=dev.pxldi.prism.krunner
+X-Plasma-DBusRunner-Path=/runner
+X-Plasma-Request-Actions-Once=true
+X-Plasma-Runner-Min-Letter-Count=3

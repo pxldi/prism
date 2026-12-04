@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds prism in release mode and installs it for the current user: the
-# binary to ~/.local/bin, the desktop entry and the icon under ~/.local/share.
+# binary to ~/.local/bin, the desktop entry, the KRunner plugin and the icon
+# under ~/.local/share.
 #
 #   tools/install          build and install
 #   tools/install --pin    also pin prism to the task bar on the primary
@@ -29,6 +30,9 @@ rm -f "$icons/scalable/apps/dev.pxldi.prism.svg"
 # launches apps with.
 mkdir -p "$apps"
 sed "s|^Exec=prism|Exec=$bin|" "$root/data/dev.pxldi.prism.desktop" > "$apps/dev.pxldi.prism.desktop"
+# KRunner asks the running app for matches (src/runner.rs).
+install -Dm644 "$root/data/dev.pxldi.prism.krunner.desktop" \
+    "$HOME/.local/share/krunner/dbusplugins/dev.pxldi.prism.desktop"
 
 # Let menus and the launcher find the new entry and icon.
 command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 >/dev/null 2>&1 || true

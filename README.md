@@ -80,6 +80,10 @@ The tray icon shows what is playing. A click shows or hides the window, a
 middle click pauses, and its menu has the player controls, the mini player
 and Quit. With "Keep playing in the tray" on, closing the window hides it.
 
+While prism runs, KRunner (Alt+Space) finds songs, albums and artists from
+the server. Enter plays one; its buttons play it next or add it to the
+queue. `tools/install` sets up the plugin.
+
 The mini player (Alt+Shift+M, or its button in the player) is a small
 window with the cover and the controls that stays above other windows.
 prism asks KWin for that through a short KWin script, since Wayland gives

@@ -8,6 +8,7 @@ mod mpris;
 mod palette;
 mod playback;
 mod player;
+mod runner;
 mod spectrum;
 mod state;
 mod subsonic;
