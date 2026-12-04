@@ -482,8 +482,8 @@ GlassPanel {
                     readonly property bool shown: pillVolumeHover.hovered || popupHover.hovered || popupSlider.active
                     anchors.bottom: parent.top
                     anchors.horizontalCenter: parent.horizontalCenter
-                    width: 156
-                    height: 44 + 14
+                    width: 44
+                    height: 148 + 14
                     opacity: shown ? 1 : 0
                     visible: opacity > 0
                     Behavior on opacity {
@@ -496,16 +496,19 @@ GlassPanel {
                     }
                     Rectangle {
                         width: parent.width
-                        height: 44
-                        radius: height / 2
+                        height: 148
+                        radius: width / 2
                         color: Qt.rgba(0.07, 0.07, 0.09, 0.94)
                         border.width: 1
                         border.color: Theme.glassRimTop
+                        // The horizontal slider turned upright: it fills
+                        // from the bottom, and Qt maps the pointer into the
+                        // turned frame, so dragging works as it is.
                         LineSlider {
                             id: popupSlider
-                            anchors.fill: parent
-                            anchors.leftMargin: 18
-                            anchors.rightMargin: 18
+                            anchors.centerIn: parent
+                            width: parent.height - 36
+                            rotation: -90
                             value: root.volume
                             accent: root.accent
                             onMoved: v => Backend.setOutputVolume(v)
