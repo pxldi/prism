@@ -167,7 +167,7 @@ jobs:
       # Only the tests that cover Windows-specific code; the rest still
       # assume PipeWire or D-Bus.
       - name: Test
-        run: cargo test --release --locked covers::
+        run: "cargo test --release --locked covers::"
 
       - name: Package
         shell: pwsh
