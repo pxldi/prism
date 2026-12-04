@@ -20,6 +20,7 @@ GlassPanel {
     readonly property bool narrow: width < 820
     readonly property bool tight: width < 700
     signal toggleQueue
+    signal openMini
     // The playing track, or null before anything was played.
     readonly property var track: JSON.parse(Backend.nowJson)
     // The bar floats over the page: clicks and hover on it must not reach
@@ -219,6 +220,12 @@ GlassPanel {
             spacing: 8
             IconButton {
                 anchors.verticalCenter: parent.verticalCenter
+                icon: Icons.miniPlayer
+                onClicked: root.openMini()
+                iconSize: 18
+            }
+            IconButton {
+                anchors.verticalCenter: parent.verticalCenter
                 icon: Icons.mic
                 active: root.lyricsOpen
                 activeColor: root.accent
@@ -412,6 +419,13 @@ GlassPanel {
                 showDot: true
                 onClicked: Backend.cycleRepeat()
                 iconSize: 18
+            }
+            IconButton {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: !root.narrow
+                icon: Icons.miniPlayer
+                onClicked: root.openMini()
+                iconSize: 17
             }
             IconButton {
                 anchors.verticalCenter: parent.verticalCenter
