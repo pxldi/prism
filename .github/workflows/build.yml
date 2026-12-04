@@ -62,6 +62,134 @@ jobs:
       - name: Test
         run: cargo test $DEPS_UNOPTIMIZED --locked
 
+  # The Windows port builds without MPRIS, the tray, KRunner, the visualizer
+  # and KWin's blur (src/stubs, cpp/window_effects_portable.cpp). This job
+  # keeps it building and leaves a zip that runs without installing anything.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+
+      # Qt 6.12 moved each compiler into its own repository folder, which
+      # aqtinstall (and so install-qt-action) cannot read yet. The packages
+      # come straight from that folder's Updates.xml instead.
+      - name: Cache Qt
+        id: qt-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/Qt
+          key: qt-6.12.1-msvc2022_64-shadertools-imageformats
+
+      - name: Install Qt
+        if: steps.qt-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $ProgressPreference = "SilentlyContinue"
+          $tag = "6121"
+          $repo = "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_$tag/qt6_${tag}_msvc2022_64"
+          $want = @(
+            "qt.qt6.$tag.win64_msvc2022_64",
+            "qt.qt6.$tag.addons.qtshadertools.win64_msvc2022_64",
+            "qt.qt6.$tag.addons.qtimageformats.win64_msvc2022_64"
+          )
+          $dir = "$env:RUNNER_TEMP\Qt"
+          [xml]$updates = Invoke-RestMethod "$repo/Updates.xml"
+          $packages = @($updates.Updates.PackageUpdate | Where-Object { $want -contains $_.Name })
+          if ($packages.Count -ne $want.Count) { throw "Qt packages missing from Updates.xml" }
+          foreach ($p in $packages) {
+            # Docs and translations are not needed to build.
+            $archives = $p.DownloadableArchives.Split(",").Trim() | Where-Object { $_ -and $_ -notmatch "^qt(doc|translations)-" }
+            foreach ($a in $archives) {
+              $url = "$repo/$($p.Name)/$($p.Version)$a"
+              $file = "$env:RUNNER_TEMP\$a"
+              Invoke-WebRequest $url -OutFile $file
+              Invoke-WebRequest "$url.sha1" -OutFile "$file.sha1"
+              $sha = ((Get-Content -Raw "$file.sha1").Trim() -split "\s+")[0]
+              if ((Get-FileHash $file -Algorithm SHA1).Hash -ne $sha.ToUpper()) { throw "SHA-1 mismatch for $a" }
+              7z x $file "-o$dir" -y | Out-Null
+            }
+          }
+
+      - name: Put Qt on PATH
+        shell: pwsh
+        run: |
+          $qmake = Get-ChildItem "$env:RUNNER_TEMP\Qt" -Recurse -Filter qmake.exe | Select-Object -First 1
+          if (-not $qmake) { throw "qmake.exe not found in the Qt install" }
+          & $qmake.FullName -query QT_VERSION
+          $qmake.DirectoryName >> $env:GITHUB_PATH
+          "QMAKE=$($qmake.FullName)" >> $env:GITHUB_ENV
+
+      # shinchiro's builds are the usual libmpv for Windows. They ship a
+      # MinGW import library, so MSVC gets its own from the DLL's exports.
+      # One build, pinned by tag and checksum, so a new upstream release
+      # cannot change the zip without a commit here. shinchiro prunes old
+      # releases; when this one is gone, pin the newest.
+      - name: Install libmpv
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MPV_TAG: "20261204"
+          MPV_SHA256: eab23d8f7ccdc68e09c12372338a23fee8e279e6f74ddccc5b449cf2919ad201
+        run: |
+          $dir = "$env:RUNNER_TEMP\mpv"
+          gh release download $env:MPV_TAG --repo shinchiro/mpv-winbuild-cmake --pattern "mpv-dev-x86_64-2*" --dir $env:RUNNER_TEMP
+          $archive = Get-ChildItem "$env:RUNNER_TEMP\mpv-dev-x86_64-*.7z" | Select-Object -First 1
+          if ((Get-FileHash $archive.FullName -Algorithm SHA256).Hash -ne $env:MPV_SHA256.ToUpper()) { throw "SHA-256 mismatch for $($archive.Name)" }
+          7z x $archive.FullName "-o$dir" | Out-Null
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $tools = Get-ChildItem "$vs\VC\Tools\MSVC" | Sort-Object Name | Select-Object -Last 1
+          $bin = "$($tools.FullName)\bin\Hostx64\x64"
+          $dll = Get-ChildItem $dir -Recurse -Filter "libmpv-2.dll" | Select-Object -First 1
+          $def = Get-ChildItem $dir -Recurse -Filter "*.def" | Select-Object -First 1
+          if (-not $def) {
+            $exports = & "$bin\dumpbin.exe" /exports $dll.FullName |
+              Select-String '^\s+\d+\s+[0-9A-F]+\s+[0-9A-F]+\s+(mpv_\w+)' |
+              ForEach-Object { $_.Matches[0].Groups[1].Value }
+            $def = "$dir\mpv.def"
+            Set-Content $def (@("LIBRARY libmpv-2.dll", "EXPORTS") + $exports)
+          }
+          & "$bin\lib.exe" "/def:$def" /machine:x64 "/out:$dir\mpv.lib"
+          "LIB=$dir;$env:LIB" >> $env:GITHUB_ENV
+          "MPV_DIR=$dir" >> $env:GITHUB_ENV
+          # Test binaries load libmpv-2.dll at start.
+          $dll.DirectoryName >> $env:GITHUB_PATH
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: windows-cargo-
+
+      - name: Build
+        run: cargo build --release --locked
+
+      # Only the tests that cover Windows-specific code; the rest still
+      # assume PipeWire or D-Bus.
+      - name: Test
+        run: "cargo test --release --locked covers::"
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $out = "prism-windows"
+          New-Item -ItemType Directory $out | Out-Null
+          Copy-Item target\release\prism.exe $out
+          Copy-Item (Get-ChildItem $env:MPV_DIR -Recurse -Filter "libmpv-2.dll" | Select-Object -First 1).FullName $out
+          windeployqt --release --qmldir qml --no-translations "$out\prism.exe"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prism-windows
+          path: prism-windows
+
   # Release notes will be generated from commit subjects, and a subject that
   # is not a Conventional Commit drops out of them. Merge commits are GitHub's.
   commits:

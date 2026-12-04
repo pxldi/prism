@@ -15,10 +15,13 @@ GlassPanel {
     // A click on the bar, away from its controls, opens the now-playing
     // view.
     signal toggleNowPlaying
-    // A narrow pill (queue panel open, small window) drops the volume
-    // slider first, then the times, so nothing spills out of the capsule.
-    readonly property bool narrow: width < 820
-    readonly property bool tight: width < 700
+    // So the seek bar keeps some 150 px, a narrow pill drops the mini player
+    // button and the sleep timer, a tight one also the times. The volume is
+    // a popup on its icon. The rest of the row is fixed: about 840 px with
+    // everything, 705 narrow, 635 tight. At its 920 px cap the pill is
+    // narrow, which leaves the seek bar some 210 px.
+    readonly property bool narrow: width < 1000
+    readonly property bool tight: width < 860
     signal toggleQueue
     signal openMini
     // The playing track, or null before anything was played.
@@ -457,18 +460,61 @@ GlassPanel {
                 onClicked: Menus.open("sleep", {}, pillSleepButton, 0, 0)
                 iconSize: 17
             }
+            // The volume in a popup over the icon, shown while the pointer is
+            // on either: inline, its slider took the seek bar's room. The
+            // wheel over the icon also turns it.
             IconButton {
+                id: pillVolume
                 anchors.verticalCenter: parent.verticalCenter
                 icon: Icons.volume
                 iconSize: 18
-            }
-            LineSlider {
-                anchors.verticalCenter: parent.verticalCenter
-                width: 72
-                visible: !root.compact || !root.narrow
-                value: root.volume
-                accent: root.accent
-                onMoved: v => Backend.setOutputVolume(v)
+                HoverHandler {
+                    id: pillVolumeHover
+                }
+                WheelHandler {
+                    onWheel: event => Backend.setOutputVolume(Math.max(0, Math.min(1, root.volume + event.angleDelta.y / 2400)))
+                }
+
+                // Reaches down to the icon, so moving up from it onto the
+                // slider never leaves the hover area.
+                Item {
+                    id: volumePopup
+                    readonly property bool shown: pillVolumeHover.hovered || popupHover.hovered || popupSlider.active
+                    anchors.bottom: parent.top
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: 44
+                    height: 148 + 14
+                    opacity: shown ? 1 : 0
+                    visible: opacity > 0
+                    Behavior on opacity {
+                        NumberAnimation {
+                            duration: Theme.fast
+                        }
+                    }
+                    HoverHandler {
+                        id: popupHover
+                    }
+                    Rectangle {
+                        width: parent.width
+                        height: 148
+                        radius: width / 2
+                        color: Qt.rgba(0.07, 0.07, 0.09, 0.94)
+                        border.width: 1
+                        border.color: Theme.glassRimTop
+                        // The horizontal slider turned upright: it fills
+                        // from the bottom, and Qt maps the pointer into the
+                        // turned frame, so dragging works as it is.
+                        LineSlider {
+                            id: popupSlider
+                            anchors.centerIn: parent
+                            width: parent.height - 36
+                            rotation: -90
+                            value: root.volume
+                            accent: root.accent
+                            onMoved: v => Backend.setOutputVolume(v)
+                        }
+                    }
+                }
             }
         }
     }

@@ -107,7 +107,17 @@ pub fn get(client: &Client, id: &str, size: u32) -> Result<PathBuf, String> {
 }
 
 pub fn file_url(path: &std::path::Path) -> String {
-    format!("file://{}", path.display())
+    file_url_of(&path.display().to_string())
+}
+
+/// A Windows path starts with its drive and uses backslashes; "file://C:\…"
+/// names a host "C:" and loads nothing, so it becomes "file:///C:/…".
+fn file_url_of(path: &str) -> String {
+    if cfg!(windows) {
+        format!("file:///{}", path.replace('\\', "/"))
+    } else {
+        format!("file://{path}")
+    }
 }
 
 /// A small thumbnail with its corners already cut round, as PNG next to the
@@ -151,7 +161,25 @@ pub fn rounded_thumb(cover: &std::path::Path, size: u32, radius: f32) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use super::is_cached_size_of;
+    use super::{file_url_of, is_cached_size_of};
+
+    #[test]
+    #[cfg(windows)]
+    fn windows_paths_become_three_slash_urls() {
+        assert_eq!(
+            file_url_of(r"C:\Users\me\AppData\Local\prism\covers\al-1-300"),
+            "file:///C:/Users/me/AppData/Local/prism/covers/al-1-300"
+        );
+    }
+
+    #[test]
+    #[cfg(not(windows))]
+    fn unix_paths_keep_their_leading_slash() {
+        assert_eq!(
+            file_url_of("/home/me/.cache/prism/covers/al-1-300"),
+            "file:///home/me/.cache/prism/covers/al-1-300"
+        );
+    }
 
     #[test]
     fn matches_only_the_cover_own_files() {

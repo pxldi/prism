@@ -1,22 +1,43 @@
+// A GUI program on Windows, so starting prism from Explorer or the Start
+// menu opens no console window; see console.rs for the subcommands.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+// capture, mpris, runner and tray speak PipeWire or D-Bus. Elsewhere
+// src/stubs stands in with the same API, so the bridge needs no cfg.
 mod bridge;
+#[cfg_attr(not(target_os = "linux"), path = "stubs/capture.rs")]
 mod capture;
 mod cli;
+#[cfg(windows)]
+mod console;
 mod covers;
 mod credentials;
 mod lyrics;
+#[cfg_attr(not(target_os = "linux"), path = "stubs/mpris.rs")]
 mod mpris;
 mod palette;
 mod playback;
 mod player;
+#[cfg_attr(not(target_os = "linux"), path = "stubs/runner.rs")]
 mod runner;
+// Without the PipeWire capture only Frame is used.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod spectrum;
 mod state;
 mod subsonic;
+#[cfg_attr(not(target_os = "linux"), path = "stubs/tray.rs")]
 mod tray;
 
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QUrl};
 
 fn main() {
+    #[cfg(windows)]
+    {
+        if std::env::args().nth(1).is_some() {
+            console::attach();
+        }
+        console::log_panics();
+    }
     match std::env::args().nth(1).as_deref() {
         Some("login") => exit_with(cli::login()),
         Some("check") => exit_with(cli::check()),
@@ -50,7 +71,8 @@ fn run_gui() {
     // under KWin, frames took well under 1 ms of CPU and 0.25 ms of GPU, yet
     // some still missed the 144 Hz deadline; frame pacing through EGL is the
     // part left. QSG_RHI_BACKEND still picks another backend.
-    if std::env::var_os("QSG_RHI_BACKEND").is_none() {
+    // Windows keeps Qt's default there, Direct3D.
+    if cfg!(target_os = "linux") && std::env::var_os("QSG_RHI_BACKEND").is_none() {
         // SAFETY: runs before Qt or any other thread starts.
         unsafe { std::env::set_var("QSG_RHI_BACKEND", "vulkan") };
     }
