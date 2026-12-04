@@ -39,6 +39,7 @@ QtObject {
     readonly property string radio: "M12 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm-4.95-2.95 1.41 1.41a5 5 0 0 0 0 7.08l-1.41 1.41a7 7 0 0 1 0-9.9zm9.9 0a7 7 0 0 1 0 9.9l-1.41-1.41a5 5 0 0 0 0-7.08zM4.22 4.22l1.41 1.42a9 9 0 0 0 0 12.72l-1.41 1.42a11 11 0 0 1 0-15.56zm15.56 0a11 11 0 0 1 0 15.56l-1.41-1.42a9 9 0 0 0 0-12.72z"
     readonly property string plus: "M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"
     readonly property string person: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-3.3 0-8 1.7-8 5v1h16v-1c0-3.3-4.7-5-8-5z"
+    readonly property string info: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zM11 10h2v7h-2zm0-3h2v2h-2z"
     readonly property string disc: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 12.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7zm0-4.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"
     readonly property string playNext: "M3 6h12v2H3zm0 5h8v2H3zm0 5h8v2H3zm11-5v8l7-4z"
     readonly property string queue: "M3 6h12v2H3zm0 5h12v2H3zm0 5h8v2H3zm14-5v8.2a2.5 2.5 0 1 0 2 2.45V13h3v-2z"

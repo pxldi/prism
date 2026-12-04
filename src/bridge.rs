@@ -154,6 +154,8 @@ pub mod qobject {
         #[qproperty(QString, queue_json)]
         /// Results of the last search, as JSON.
         #[qproperty(QString, search_json)]
+        /// The song the info dialog shows, as JSON; "null" while it loads.
+        #[qproperty(QString, song_info_json)]
         /// Album shelves for the home page, as JSON.
         #[qproperty(QString, home_json)]
         /// The genres to browse, biggest first, as JSON; "null" until loaded.
@@ -336,6 +338,11 @@ pub mod qobject {
         /// Reloads the home page's shelves.
         #[qinvokable]
         fn open_home(self: Pin<&mut Backend>);
+
+        /// Loads what the server and, for the playing song, mpv know about
+        /// a song into `songInfoJson`.
+        #[qinvokable]
+        fn song_info(self: Pin<&mut Backend>, id: &QString);
 
         /// Loads the genre tiles for the search page, once per login.
         #[qinvokable]
@@ -533,6 +540,7 @@ pub struct BackendRust {
     queue_json: QString,
     search_json: QString,
     home_json: QString,
+    song_info_json: QString,
     genres_json: QString,
     start_view: QString,
     /// The query results are wanted for; older answers are dropped.
@@ -691,6 +699,7 @@ impl Default for BackendRust {
             queue_json: QString::from("[]"),
             search_json: QString::from("null"),
             home_json: QString::from("null"),
+            song_info_json: QString::from("null"),
             genres_json: QString::from("null"),
             start_view: QString::from(if std::env::var("PRISM_START").is_ok_and(|s| s == "home") {
                 "home"
@@ -937,6 +946,28 @@ impl qobject::Backend {
 
     fn open_genre(self: Pin<&mut Self>, name: &QString) {
         self.open_page(Page::Genre(name.to_string()));
+    }
+
+    fn song_info(mut self: Pin<&mut Self>, id: &QString) {
+        self.as_mut().set_song_info_json(QString::from("null"));
+        let Some(client) = self.client.clone() else { return };
+        let id = id.to_string();
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let result = client.raw("getSong", &[("id", &id)]);
+            qt.queue(move |mut this| {
+                let mut song = match result {
+                    Ok(v) => v.get("song").cloned().unwrap_or_default(),
+                    Err(e) => return this.as_mut().notify(&e),
+                };
+                let playing = this.session.current_id().is_some_and(|c| c == id);
+                if let (true, Some(player)) = (playing, this.player.as_ref()) {
+                    song["stream"] = player.stream_info();
+                }
+                this.as_mut().set_song_info_json(QString::from(&song.to_string()));
+            })
+            .ok();
+        });
     }
 
     fn load_genres(self: Pin<&mut Self>) {

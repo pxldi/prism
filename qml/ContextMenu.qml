@@ -21,6 +21,7 @@ Item {
     // The page on screen is about to reload with an edit; it keeps its
     // scroll position.
     signal pageEdited
+    signal songInfo(string id)
 
     property bool opened: false
     property string kind
@@ -95,6 +96,8 @@ Item {
             go.push(entry(qsTr("Go to artist"), Icons.person, () => root.openPage("artist", it.artistId)));
         if (k === "song" && it.albumId)
             go.push(entry(qsTr("Go to album"), Icons.disc, () => root.openPage("album", it.albumId)));
+        if (k === "song")
+            go.push(entry(qsTr("Song info"), Icons.info, () => root.songInfo(it.id)));
 
         const out = [];
         for (const group of [play, keep, edit, go]) {
