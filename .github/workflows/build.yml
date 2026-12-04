@@ -125,14 +125,21 @@ jobs:
 
       # shinchiro's builds are the usual libmpv for Windows. They ship a
       # MinGW import library, so MSVC gets its own from the DLL's exports.
+      # One build, pinned by tag and checksum, so a new upstream release
+      # cannot change the zip without a commit here. shinchiro prunes old
+      # releases; when this one is gone, pin the newest.
       - name: Install libmpv
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          MPV_TAG: "20261204"
+          MPV_SHA256: eab23d8f7ccdc68e09c12372338a23fee8e279e6f74ddccc5b449cf2919ad201
         run: |
           $dir = "$env:RUNNER_TEMP\mpv"
-          gh release download --repo shinchiro/mpv-winbuild-cmake --pattern "mpv-dev-x86_64-2*" --dir $env:RUNNER_TEMP
-          7z x "$env:RUNNER_TEMP\mpv-dev-x86_64-*.7z" "-o$dir" | Out-Null
+          gh release download $env:MPV_TAG --repo shinchiro/mpv-winbuild-cmake --pattern "mpv-dev-x86_64-2*" --dir $env:RUNNER_TEMP
+          $archive = Get-ChildItem "$env:RUNNER_TEMP\mpv-dev-x86_64-*.7z" | Select-Object -First 1
+          if ((Get-FileHash $archive.FullName -Algorithm SHA256).Hash -ne $env:MPV_SHA256.ToUpper()) { throw "SHA-256 mismatch for $($archive.Name)" }
+          7z x $archive.FullName "-o$dir" | Out-Null
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
           $tools = Get-ChildItem "$vs\VC\Tools\MSVC" | Sort-Object Name | Select-Object -Last 1
           $bin = "$($tools.FullName)\bin\Hostx64\x64"
