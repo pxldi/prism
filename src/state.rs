@@ -28,6 +28,10 @@ pub struct State {
     pub autoplay: bool,
     /// The now-playing visualizer: "galaxy", "trapnation", "ncs" or "off".
     pub visualizer: String,
+    /// Seconds two songs overlap at a change of song; 0 is off.
+    pub crossfade: f64,
+    /// Short fades on pause, play and skip.
+    pub fades: bool,
 }
 
 impl Default for State {
@@ -43,6 +47,8 @@ impl Default for State {
             translucent: true,
             autoplay: true,
             visualizer: "galaxy".into(),
+            crossfade: 0.0,
+            fades: true,
         }
     }
 }
@@ -81,6 +87,11 @@ pub fn load() -> State {
             state.visualizer
         } else {
             "galaxy".into()
+        },
+        crossfade: if state.crossfade.is_finite() {
+            state.crossfade.clamp(0.0, 12.0)
+        } else {
+            0.0
         },
         audio_device: if state.audio_device.is_empty() {
             "auto".into()

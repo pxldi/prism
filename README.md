@@ -60,6 +60,10 @@ to its artist or album. Plays and "now playing" reach the server with
 `scrobble`, and at startup the saved queue comes back paused where you
 stopped.
 
+Pause, play and skip fade briefly. In Settings, a crossfade of 2 to 12
+seconds blends the end of each song into the next; songs that run into each
+other on an album still play without a gap.
+
 ![Liked Songs scrolled, with the top bar docked and the queue panel open](docs/screenshots/queue.webp)
 
 ### Playlists
