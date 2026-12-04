@@ -71,15 +71,15 @@ jobs:
             cp "docs/releases/$TAG.md" NOTES.md
           else
             git cliff --config cliff.toml --current --strip all > NOTES.md
+            # A release of only docs, CI or refactoring has nothing a
+            # listener would notice; git-cliff then prints no group heading.
+            if ! grep -q '^### ' NOTES.md; then
+              echo "Maintenance release: no user-facing changes." > NOTES.md
+            fi
           fi
 
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # A release of only docs, CI or refactoring has nothing a listener
-          # would notice; git-cliff then prints no group heading.
-          if ! grep -q '^### ' NOTES.md; then
-            echo "Maintenance release: no user-facing changes." > NOTES.md
-          fi
           gh release create "$TAG" --notes-file NOTES.md --title "$TAG" "prism-$TAG-x86_64.tar.zst"
